@@ -101,6 +101,11 @@ async function refreshCatalog(signal) {
     manifest = null;
   }
   const byId = new Map((manifest?.directions || []).map((d) => [d.id, d]));
+  $('atlas-technology-total').textContent = manifest?.directions
+    ? manifest.directions
+        .reduce((total, d) => total + d.counts.weak + d.counts.popular, 0)
+        .toLocaleString('ru-RU')
+    : '—';
   renderCatalogView(
     $('catalog-grid'),
     CITY_CATALOG.map((d) => ({ ...d, ...byId.get(d.id), liveReady: Boolean(manifest?.releaseId) })),
@@ -110,6 +115,17 @@ async function refreshCatalog(signal) {
     : 'Первый набор данных ещё готовится. Демонстрация доступна отдельно.';
 }
 function liveInfo(bundle) {
+  $('observation-status').hidden = false;
+  const observationDate = $('observation-date');
+  observationDate.dateTime = bundle.generatedAt;
+  observationDate.textContent = new Date(bundle.generatedAt).toLocaleDateString('ru-RU', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+  $('observation-mode').textContent =
+    bundle.sourceMode === 'weak' ? 'Ранние сигналы роста' : 'Научная популярность';
+  document.body.dataset.cityMode = bundle.sourceMode;
   $('live-city-population').textContent = '';
   const weak = bundle.sourceMode === 'weak';
   $('live-city-info').hidden = false;
@@ -189,11 +205,14 @@ async function handleRoute() {
   const isDemo = hash.startsWith('#/demo');
   const match = hash.match(/^#\/city\/([a-z-]+)\/(weak|popular)(?:\?|$)/);
   const isCity = isDemo || Boolean(match);
+  document.body.dataset.view = isCity ? 'city' : 'atlas';
+  document.body.dataset.cityMode = isDemo ? 'demo' : match?.[2] || '';
   catalogView.hidden = isCity;
   demoView.hidden = !isCity;
   $('scene-toolbar').hidden = !isCity;
   $('city-loading').hidden = true;
   $('live-city-info').hidden = true;
+  $('observation-status').hidden = true;
   $('demo-controls').hidden = true;
   $('btn-nav-catalog').classList.toggle('primary', !isCity);
   $('btn-camera-mode').dataset.mode = 'overview';
@@ -222,6 +241,19 @@ async function handleRoute() {
   }
 }
 $('btn-overview').onclick = () => sceneHandle?.resetOverview();
+$('btn-explore-directions').onclick = (event) => {
+  event.preventDefault();
+  $('catalog-heading').scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
+};
+$('btn-toggle-info').onclick = () => {
+  const collapsed = $('live-city-info').classList.toggle('collapsed');
+  $('btn-toggle-info').textContent = collapsed ? '+' : '−';
+  $('btn-toggle-info').setAttribute('aria-expanded', String(!collapsed));
+  $('btn-toggle-info').setAttribute(
+    'aria-label',
+    collapsed ? 'Развернуть сведения о городе' : 'Свернуть сведения о городе',
+  );
+};
 $('btn-camera-mode').onclick = () => {
   const btn = $('btn-camera-mode');
   const mode = sceneHandle?.setCameraMode(btn.dataset.mode === 'freeFly' ? 'overview' : 'freeFly');

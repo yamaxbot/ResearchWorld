@@ -3,9 +3,19 @@
  */
 export function renderCatalogView(containerEl, cities) {
   containerEl.innerHTML = '';
-  for (const city of cities) {
+  for (const [index, city] of cities.entries()) {
     const card = document.createElement('article');
     card.className = city.liveReady ? 'city-card ready' : 'city-card';
+    const sector = document.createElement('div');
+    sector.className = 'city-sector';
+    const number = document.createElement('span');
+    number.textContent = `НАПРАВЛЕНИЕ / ${String(index + 1).padStart(2, '0')}`;
+    const symbol = document.createElement('span');
+    symbol.className = 'sector-symbol';
+    symbol.setAttribute('aria-hidden', 'true');
+    symbol.textContent = ['◈', '⌘', '◇', '⊞', '◎'][index % 5];
+    sector.append(number, symbol);
+    card.appendChild(sector);
 
     const head = document.createElement('div');
     head.className = 'city-card-head';
