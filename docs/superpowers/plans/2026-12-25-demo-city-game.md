@@ -1,5 +1,7 @@
 # Демо-город ResearchWorld (`game/web/`) — План реализации
 
+> Исторический план из присланного архива. Демо уже импортировано: незакрытые пункты ниже не являются актуальным списком оставшихся задач. Реализация и ограничения — в [API демо](../../../game/web/API.md), запуск — в [README клиента](../../../game/web/README.md). В локальной среде проверено с Python 3.13; Python 3.14 не является обязательным.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Реализовать работающий интерактивный 3D-прототип демонстрационного города «Искусственный интеллект» внутри веб-оболочки ResearchWorld (`game/web/`) на чистых ES-модулях и Three.js с переиспользованием 70 моделей из `models/src/`, полным покрытием доменных контрактов из `game/docs/functions.md`, локальным запуском через Python и актуализацией всей документации проекта.

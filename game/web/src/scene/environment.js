@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildLandscape } from './landscape.js';
 
 /**
  * Построение 3D-окружения демо-города: земля, асфальт, разметка, тротуары,
@@ -117,8 +118,8 @@ export function buildCityEnvironment(bundle) {
   });
 
   // 1. Базовая земля (подложка города)
-  const groundMat = new THREE.MeshStandardMaterial({ color: 0xd8dfd5, roughness: 0.96 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), groundMat);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x99b589, roughness: 0.96 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(560, 560), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.05;
   ground.receiveShadow = true;
@@ -254,20 +255,36 @@ export function buildCityEnvironment(bundle) {
     }
   }
 
-  // Декоративная внешняя полоса деревьев по периметру за кольцевой дорогой
-  for (let p = -96; p <= 96; p += 16) {
-    root.add(createLowPolyTree(p, -98, 1.1));
-    root.add(createLowPolyTree(p, 98, 1.1));
-    root.add(createLowPolyTree(-98, p, 1.1));
-    root.add(createLowPolyTree(98, p, 1.1));
-  }
+  const landscape = buildLandscape();
+  root.add(landscape.group);
 
   return {
     group: root,
     setNightMode(isNight) {
       lampBulbMat.emissiveIntensity = isNight ? 1.8 : 0.1;
-      groundMat.color.setHex(isNight ? 0x1e2933 : 0xd8dfd5);
+      groundMat.color.setHex(isNight ? 0x263e34 : 0x99b589);
       lawnMat.color.setHex(isNight ? 0x2d4a36 : 0x7ba374);
+      landscape.setNightMode(isNight);
+    },
+    dispose() {
+      // Geometry/materials are shared by instances: release each GPU resource once.
+      const geometries = new Set();
+      const materials = new Set();
+      const textures = new Set();
+      root.traverse((object) => {
+        if (object.geometry) geometries.add(object.geometry);
+        if (object.material) {
+          for (const mat of Array.isArray(object.material) ? object.material : [object.material]) materials.add(mat);
+        }
+        if (object.isInstancedMesh) object.dispose();
+      });
+      for (const mat of materials) {
+        if (mat.map) textures.add(mat.map);
+        mat.dispose();
+      }
+      for (const texture of textures) texture.dispose();
+      for (const geometry of geometries) geometry.dispose();
+      root.removeFromParent();
     },
   };
 }

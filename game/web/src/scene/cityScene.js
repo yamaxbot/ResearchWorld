@@ -155,7 +155,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xc8dcf0);
-  scene.fog = new THREE.Fog(0xc8dcf0, 170, 380);
+  scene.fog = new THREE.Fog(0xc8dcf0, 260, 580);
 
   const camera = new THREE.PerspectiveCamera(
     46,
@@ -472,6 +472,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       picker.dispose();
       cameraCtrl.dispose();
       agentRenderer.dispose();
+      environment.dispose();
       for (const inst of buildingInstances.values()) {
         disposeObject3D(inst.wrapper);
       }

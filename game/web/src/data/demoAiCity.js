@@ -725,7 +725,7 @@ export function createDemoAiCityBundle() {
     generatedAt: '2026-12-25',
     bounds: { minX: -110, maxX: 110, minZ: -110, maxZ: 110 },
     startCamera: {
-      position: { x: 118, y: 102, z: 122 },
+      position: { x: 148, y: 128, z: 154 },
       target: { x: 0, y: 8, z: 0 },
     },
     districts: DISTRICTS.map((d) => ({ ...d, quadrant: { ...d.quadrant }, labelPos: { ...d.labelPos }, cameraTarget: { ...d.cameraTarget } })),
