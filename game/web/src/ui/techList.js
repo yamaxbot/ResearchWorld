@@ -10,7 +10,7 @@ export function createTechListController(elements, callbacks) {
     districtSelect.innerHTML = '';
     const allOpt = document.createElement('option');
     allOpt.value = 'all';
-    allOpt.textContent = 'Все районы (4)';
+    allOpt.textContent = `Все районы (${districts.length})`;
     districtSelect.appendChild(allOpt);
     for (const d of districts) {
       const opt = document.createElement('option');
@@ -31,7 +31,11 @@ export function createTechListController(elements, callbacks) {
       if (districtFilter !== 'all' && t.districtId !== districtFilter) return false;
       if (!query) return true;
       const dName = (districtById.get(t.districtId)?.name || '').toLowerCase();
-      return t.name.toLowerCase().includes(query) || dName.includes(query);
+      return (
+        t.name.toLowerCase().includes(query) ||
+        dName.includes(query) ||
+        (t.originalName || '').toLowerCase().includes(query)
+      );
     });
 
     if (filtered.length === 0) {
@@ -64,7 +68,7 @@ export function createTechListController(elements, callbacks) {
           ? 'Нет данных'
           : tech.lifecycle === 'construction'
             ? 'Стройка'
-            : `${Math.round(tech.metrics.popularity * 100)}%`;
+            : `${Math.round(tech.metrics.popularity * 100)} / 100`;
 
       row1.append(title, badge);
 
@@ -83,9 +87,9 @@ export function createTechListController(elements, callbacks) {
 
   return {
     setBundle(nextBundle) {
-      const initDistricts = !bundle;
       bundle = nextBundle;
-      if (initDistricts) populateDistrictOptions(bundle.districts);
+      searchInput.value = '';
+      populateDistrictOptions(bundle.districts);
       render();
     },
     setSelected(techId) {

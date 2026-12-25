@@ -51,6 +51,14 @@ function buildCarAgent(sim, techId, isBackground, startParked = false) {
     const segIdx = Math.floor(sim.rand() * route.segments.length);
     const seg = route.segments[segIdx];
     const progress = sim.rand() * seg.length;
+    if (
+      sim.bundle.mode === 'live' &&
+      sim.cars.some((car) => {
+        const current = car.route?.segments[car.segmentIdx];
+        return current?.edgeId === seg.edgeId && Math.abs(car.segmentDist - progress) < CAR_SAFE_GAP;
+      })
+    )
+      return null;
     const t = seg.length > 0 ? progress / seg.length : 0;
 
     return {
@@ -163,7 +171,14 @@ function buildPedestrianAgent(sim, techId, isBackground) {
   }
 
   if (!startId || !endId || startId === endId) {
-    const sidewalkNodes = pedNodes.filter((n) => n.kind === 'sidewalk' || n.kind === 'park');
+    const area =
+      sim.bundle.mode === 'live' && sim.rand() < 0.9
+        ? pickRandom(sim.rand, sim.bundle.pedestrianAreas)
+        : null;
+    const localIds = area ? new Set(area.nodeIds) : null;
+    const sidewalkNodes = pedNodes.filter((n) =>
+      localIds ? localIds.has(n.id) : n.kind === 'sidewalk' || n.kind === 'park',
+    );
     startId = pickRandom(sim.rand, sidewalkNodes)?.id;
     const others = sidewalkNodes.filter((n) => n.id !== startId);
     endId = pickRandom(sim.rand, others)?.id;
@@ -206,7 +221,9 @@ export function spawnAgents(simulation, allocation) {
   // Фоновые машины
   const curBgCars = simulation.cars.filter((c) => c.isBackground).length;
   for (let i = curBgCars; i < (allocation.backgroundCars || 0); i++) {
-    const car = buildCarAgent(simulation, null, true, false);
+    let car = null;
+    for (let attempt = 0; attempt < (simulation.bundle.mode === 'live' ? 24 : 1) && !car; attempt++)
+      car = buildCarAgent(simulation, null, true, false);
     if (car) {
       simulation.cars.push(car);
       spawnedCars++;
@@ -423,7 +440,9 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
           car.reservationId = null;
         }
         const exitNode = pickRandom(simulation.rand, simulation.bundle.roadGraph.entryNodeIds);
-        const route = lot ? findRoute(simulation.bundle.roadGraph, lot.roadExitNodeId, exitNode, 'car') : { ok: false };
+        const route = lot
+          ? findRoute(simulation.bundle.roadGraph, lot.roadExitNodeId, exitNode, 'car')
+          : { ok: false };
         if (route.ok && route.segments.length > 0) {
           car.state = 'exiting';
           car.route = route;
@@ -493,7 +512,12 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
       ped.dwellRemaining -= dt;
       if (ped.dwellRemaining <= 0) {
         // Идём обратно или к новой точке
-        const nextRoute = findRoute(simulation.bundle.pedestrianGraph, ped.endNodeId, ped.startNodeId, 'pedestrian');
+        const nextRoute = findRoute(
+          simulation.bundle.pedestrianGraph,
+          ped.endNodeId,
+          ped.startNodeId,
+          'pedestrian',
+        );
         if (nextRoute.ok && nextRoute.segments.length > 0) {
           const prevStart = ped.startNodeId;
           ped.startNodeId = ped.endNodeId;
