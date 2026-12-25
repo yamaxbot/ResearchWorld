@@ -5,7 +5,7 @@ export function renderCatalogView(containerEl, cities) {
   containerEl.innerHTML = '';
   for (const city of cities) {
     const card = document.createElement('article');
-    card.className = city.ready ? 'city-card ready' : 'city-card';
+    card.className = city.liveReady ? 'city-card ready' : 'city-card';
 
     const head = document.createElement('div');
     head.className = 'city-card-head';
@@ -14,8 +14,10 @@ export function renderCatalogView(containerEl, cities) {
     title.textContent = city.name;
 
     const badge = document.createElement('span');
-    badge.className = city.ready ? 'status-badge ready' : 'status-badge wip';
-    badge.textContent = city.statusLabel;
+    badge.className = city.liveReady ? 'status-badge ready' : 'status-badge wip';
+    badge.textContent = city.liveReady
+      ? `${city.counts.weak + city.counts.popular} зданий`
+      : 'Подготовка данных';
 
     head.append(title, badge);
 
@@ -24,20 +26,31 @@ export function renderCatalogView(containerEl, cities) {
 
     card.append(head, desc);
 
-    if (city.ready && city.route) {
+    const actions = document.createElement('div');
+    actions.className = 'city-actions';
+    for (const [mode, label] of [
+      ['weak', 'Слабые сигналы'],
+      ['popular', 'Научная популярность'],
+    ]) {
       const link = document.createElement('a');
-      link.href = city.route;
-      link.className = 'nav-btn primary';
-      link.textContent = 'Открыть демо-город →';
-      card.appendChild(link);
-    } else {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'tool-btn';
-      btn.disabled = true;
-      btn.textContent = 'Недоступно на демо-этапе';
-      card.appendChild(btn);
+      link.href = `#/city/${city.id}/${mode}`;
+      link.className = `city-mode-link ${mode}`;
+      const name = document.createElement('span');
+      name.textContent = label;
+      const count = document.createElement('strong');
+      count.textContent = city.liveReady ? city.counts[mode] : '—';
+      link.append(name, count);
+      actions.appendChild(link);
     }
+    card.appendChild(actions);
+    const coverage = document.createElement('p');
+    coverage.className = 'coverage-note';
+    coverage.textContent = city.liveReady
+      ? `Корпус: ${Object.values(city.coverage)
+          .reduce((s, v) => s + v.actual, 0)
+          .toLocaleString('ru-RU')} работ · OpenAlex`
+      : 'Города появятся после первой загрузки OpenAlex.';
+    card.appendChild(coverage);
 
     containerEl.appendChild(card);
   }

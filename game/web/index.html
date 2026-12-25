@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ResearchWorld — Интерактивный 3D-город технологий (Демо)</title>
+  <title>ResearchWorld — Атлас научных технологий</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
   {
     "imports": {
-      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
     }
   }
   </script>
@@ -21,14 +21,14 @@
         <span class="brand-mark" aria-hidden="true">RW</span>
         <span class="brand-text">ResearchWorld</span>
       </a>
-      <span class="demo-pill" title="Изолированный демонстрационный набор, синтетические данные">
-        ДЕМО · синтетические данные
+      <span id="data-pill" class="demo-pill">
+        20 НАПРАВЛЕНИЙ · 40 ГОРОДОВ
       </span>
     </div>
 
     <nav class="topbar-nav" aria-label="Основная навигация">
-      <a href="#/" class="nav-btn" id="btn-nav-catalog">Каталог городов (20)</a>
-      <a href="#/demo" class="nav-btn primary" id="btn-nav-demo">Демо-город: ИИ</a>
+      <a href="#/" class="nav-btn" id="btn-nav-catalog">Атлас направлений</a>
+      <a href="#/demo" class="nav-btn" id="btn-nav-demo">Демонстрация</a>
     </nav>
 
     <div class="topbar-actions" id="scene-toolbar" hidden>
@@ -45,24 +45,31 @@
   <main id="catalog-view" class="catalog-view" hidden>
     <section class="catalog-hero">
       <div class="hero-copy">
-        <p class="hero-eyebrow">Интерактивный прототип этапа 1 · 2026-12-25</p>
-        <h1>Трёхмерные города технологического развития</h1>
+        <p class="hero-eyebrow">RESEARCHWORLD / НАУЧНЫЙ АТЛАС</p>
+        <h1>Где рождается<br>следующая технология</h1>
         <p class="hero-desc">
-          ResearchWorld визуализирует аналитические показатели направлений в виде живых 3D-городов.
-          На текущем этапе доступен один демонстрационный город — <strong>«Искусственный интеллект»</strong>
-          на синтетическом наборе данных. Остальные 19 городов сохранены в каталоге и находятся в разработке.
+          Двадцать направлений. Два взгляда на каждое: ранние сигналы роста и уже популярные научные темы.
+          Исследуйте публикации OpenAlex как городской ландшафт — от первых признаков до высоких башен интереса.
         </p>
         <div class="hero-actions">
-          <a href="#/demo" class="nav-btn primary large" id="btn-hero-open-demo">Открыть демо-город «Искусственный интеллект»</a>
-          <a href="./tests/test-runner.html" class="nav-btn large" target="_blank" rel="noopener">Открыть модульные тесты</a>
+          <a href="#/city/artificial-intelligence/weak" class="nav-btn primary large">Исследовать слабые сигналы ↗</a>
+          <a href="#/city/artificial-intelligence/popular" class="nav-btn large">Научная популярность →</a>
         </div>
+        <p class="atlas-note">Научная активность, не рыночный спрос. Индекс слабого сигнала — исследовательская оценка, не гарантия будущего.</p>
       </div>
+      <div class="hero-map" aria-hidden="true"><div class="skyline"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span>СЛАБЫЙ СИГНАЛ → НАУЧНЫЙ ИНТЕРЕС</span></div>
+    </section>
+
+    <section class="atlas-search" aria-label="Поиск по всем городам">
+      <label for="global-search">Найти технологию во всех направлениях</label>
+      <input id="global-search" type="search" placeholder="Например: робототехника, аккумуляторы, нейроинтерфейсы…" maxlength="200" autocomplete="off" />
+      <div id="global-search-results" class="global-search-results" aria-live="polite"></div>
     </section>
 
     <section class="catalog-section" aria-labelledby="catalog-heading">
       <div class="section-head">
-        <h2 id="catalog-heading">Каталог городов (20 направлений)</h2>
-        <span class="section-meta">Доступно сейчас: 1 демо-город · В разработке: 19</span>
+        <h2 id="catalog-heading">Выберите направление</h2>
+        <span id="catalog-status" class="section-meta">Загружаем состояние атласа…</span>
       </div>
       <div id="catalog-grid" class="catalog-grid"></div>
     </section>
@@ -71,11 +78,19 @@
   <!-- Маршрут #/demo: интерактивная 3D-сцена демо-города -->
   <main id="demo-view" class="demo-view" hidden>
     <div id="scene-container" class="scene-container" aria-label="Трёхмерная сцена демо-города Искусственный интеллект"></div>
+    <div id="city-loading" class="city-loading" role="status" hidden></div>
+    <section id="live-city-info" class="live-city-info" hidden>
+      <p id="live-city-subtitle" class="hero-eyebrow"></p>
+      <h1 id="live-city-title"></h1>
+      <div class="city-switch"><a id="city-weak-link">Слабые сигналы</a><a id="city-popular-link">Популярность</a></div>
+      <p id="live-city-caption"></p><p id="live-city-meta" class="city-meta"></p>
+      <p id="live-city-empty" class="empty-city" hidden></p>
+    </section>
 
     <!-- Fallback при отсутствии WebGL -->
     <section id="webgl-fallback" class="webgl-fallback" hidden>
       <h2>3D-режим WebGL недоступен на этом устройстве</h2>
-      <p>Вы можете исследовать все 12 технологий, читать карточки и проверять демо-переключатели интереса через доступный список.</p>
+      <p>Все технологии и источники доступны через список. Выберите здание в списке, чтобы открыть его карточку.</p>
     </section>
 
     <!-- Быстрые переходы по 4 районам -->
@@ -84,7 +99,7 @@
     <!-- Левая панель: доступный список и поиск технологий -->
     <aside id="tech-list-panel" class="side-panel left-panel" hidden aria-label="Список технологий">
       <div class="panel-head">
-        <h2>Технологии города (12)</h2>
+        <h2 id="tech-list-heading">Технологии города</h2>
         <button type="button" class="icon-btn" id="btn-close-list" aria-label="Закрыть список">✕</button>
       </div>
       <div class="list-filters">
@@ -105,7 +120,15 @@
         <h2>Легенда визуализации</h2>
         <button type="button" class="icon-btn" id="btn-close-legend" aria-label="Закрыть легенду">✕</button>
       </div>
-      <ul class="legend-list">
+      <ul id="live-legend" class="legend-list" hidden>
+        <li><strong>Город популярности:</strong> высота — относительный индекс объёма публикаций по теме.</li>
+        <li><strong>Город слабых сигналов:</strong> высота — индекс потенциала по росту и ускорению небольших тем. Это не вероятность.</li>
+        <li><strong>Зелёный / серый / янтарный кант:</strong> рост / стабильность / спад публикационной активности.</li>
+        <li>Шкала закреплена для направления. Высоты разных направлений не сравниваются напрямую.</li>
+        <li>Темы OpenAlex — приближение к технологиям. Ширина, фасад и движение людей — оформление, не данные о зрелости или внедрении.</li>
+        <li>Текущий неполный год показан отдельно и не уменьшает рассчитанную популярность.</li>
+      </ul>
+      <ul id="demo-legend" class="legend-list">
         <li><strong>Высота здания</strong> — нормализованная популярность направления (ограничена участком).</li>
         <li><strong>Ширина основания</strong> — степень распространения и применения.</li>
         <li><strong>Архитектура модели</strong> — ступень технологической зрелости.</li>

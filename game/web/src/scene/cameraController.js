@@ -12,7 +12,8 @@ export function createCameraController(camera, domElement, startCamera, bounds) 
   controls.maxPolarAngle = Math.PI / 2 - 0.06;
   controls.minPolarAngle = 0.18;
   controls.minDistance = 24;
-  controls.maxDistance = 250;
+  const mapSize = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+  controls.maxDistance = Math.max(250, mapSize * 2.5);
   controls.screenSpacePanning = false;
 
   const state = {
@@ -32,7 +33,7 @@ export function createCameraController(camera, domElement, startCamera, bounds) 
   const clampCameraPos = (v) => {
     v.x = Math.min(bounds.maxX + 60, Math.max(bounds.minX - 60, v.x));
     v.z = Math.min(bounds.maxZ + 60, Math.max(bounds.minZ - 60, v.z));
-    v.y = Math.min(180, Math.max(8, v.y));
+    v.y = Math.min(Math.max(180, mapSize * 1.5), Math.max(8, v.y));
   };
 
   // Стартовая позиция
