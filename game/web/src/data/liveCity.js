@@ -1,3 +1,5 @@
+import { createNatureBeltPlan } from './natureBelt.js';
+
 export const BLOCK_PITCH = 156;
 const HOME_OFFSETS = [
   [-40, -40],
@@ -234,6 +236,7 @@ export function createLiveCityBundle(raw) {
   const { bounds } = network;
   const center = { x: (bounds.minX + bounds.maxX) / 2, z: (bounds.minZ + bounds.maxZ) / 2 };
   const extent = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.58;
+  const natureBelt = createNatureBeltPlan(bounds, raw.directionId || raw.cityId || raw.id);
   return {
     ...raw,
     sourceMode: raw.mode,
@@ -252,8 +255,10 @@ export function createLiveCityBundle(raw) {
     extent,
     mapCenter: center,
     bounds,
+    natureBelt,
+    explorationBounds: natureBelt.outerBounds,
     startCamera: {
-      position: { x: center.x + extent * 1.05, y: extent * 0.9, z: center.z + extent * 1.05 },
+      position: { x: center.x + extent * 1.18, y: extent * 1.03, z: center.z + extent * 1.18 },
       target: { x: center.x, y: 10, z: center.z },
     },
     roadGraph: {

@@ -2,6 +2,7 @@ import { test, assertTrue, assertEqual } from './harness.js';
 import { createLiveCityBundle, slotPosition } from '../src/data/liveCity.js';
 import { buildLiveActivityAllocation } from '../src/domain/activity.js';
 import { createSimulation, updateTraffic } from '../src/domain/simulation.js';
+import { createNatureBeltPlan } from '../src/data/natureBelt.js';
 
 const topic = (slot) => ({
   id: `T${slot}`,
@@ -128,4 +129,54 @@ test('courtyard walking paths never pass through a building footprint', () => {
     for (const plot of bundle.plots) {
       assertTrue(!crosses(nodes.get(edge.from), nodes.get(edge.to), plot), `Walking path crosses ${plot.id}`);
     }
+});
+
+test('every city has fields and forest on all four sides with a stream outside the urban area', () => {
+  for (const bounds of [
+    { minX: -108, maxX: 108, minZ: -108, maxZ: 108 },
+    { minX: 100, maxX: 1100, minZ: -900, maxZ: -300 },
+    { minX: -1800, maxX: 1800, minZ: -1200, maxZ: 1800 },
+  ]) {
+    const plan = createNatureBeltPlan(bounds, 'robotics');
+    assertTrue(plan.trees.length >= 400);
+    for (const side of ['north', 'south', 'east', 'west']) {
+      assertTrue(
+        plan.fields.some((f) => f.side === side),
+        `Missing fields: ${side}`,
+      );
+      assertTrue(plan.trees.filter((t) => t.side === side).length >= 20, `Missing forest: ${side}`);
+    }
+    for (const tree of plan.trees) {
+      assertTrue(
+        tree.x < bounds.minX - 10 ||
+          tree.x > bounds.maxX + 10 ||
+          tree.z < bounds.minZ - 10 ||
+          tree.z > bounds.maxZ + 10,
+      );
+    }
+    for (const point of plan.stream.points)
+      assertTrue(point.z - plan.stream.bankWidth / 2 > bounds.maxZ + 20);
+    for (const field of plan.fields) {
+      assertTrue(
+        field.x + field.width / 2 < bounds.minX ||
+          field.x - field.width / 2 > bounds.maxX ||
+          field.z + field.depth / 2 < bounds.minZ ||
+          field.z - field.depth / 2 > bounds.maxZ,
+      );
+    }
+    assertTrue(plan.outerBounds.minX < bounds.minX && plan.outerBounds.maxX > bounds.maxX);
+    assertTrue(plan.outerBounds.minZ < bounds.minZ && plan.outerBounds.maxZ > bounds.maxZ);
+  }
+});
+
+test('nature is deterministic and expands with the city instead of appearing inside new quarters', () => {
+  const small = { minX: -108, maxX: 108, minZ: -108, maxZ: 108 };
+  assertEqual(
+    JSON.stringify(createNatureBeltPlan(small, 'energy')),
+    JSON.stringify(createNatureBeltPlan(small, 'energy')),
+  );
+  const large = { minX: -500, maxX: 1000, minZ: -800, maxZ: 500 };
+  const plan = createNatureBeltPlan(large, 'energy');
+  assertTrue(plan.outerBounds.maxX > 1000);
+  assertTrue(plan.stream.points.every((p) => p.z > 500));
 });

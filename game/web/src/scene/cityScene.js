@@ -201,7 +201,12 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
   scene.add(environment.group);
 
   // Камера
-  const cameraCtrl = createCameraController(camera, renderer.domElement, bundle.startCamera, bundle.bounds);
+  const cameraCtrl = createCameraController(
+    camera,
+    renderer.domElement,
+    bundle.startCamera,
+    bundle.explorationBounds || bundle.bounds,
+  );
   cameraCtrl.setReducedMotion(reducedMotion);
 
   // Здания

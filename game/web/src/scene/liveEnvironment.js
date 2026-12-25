@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildNatureBelt } from './natureBelt.js';
 
 /** Large residential blocks: streets outside, gardens and pedestrian courtyards inside. */
 export function buildLiveEnvironment(bundle) {
   const group = new THREE.Group();
+  const nature = buildNatureBelt(bundle.natureBelt);
+  group.add(nature.group);
   const material = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.93 });
   const ground = material(0x91aa89),
     lawn = material(0x7eaa70),
@@ -30,9 +33,10 @@ export function buildLiveEnvironment(bundle) {
     if (!batches.has(mat)) batches.set(mat, []);
     batches.get(mat).push(geometry);
   }
-  const b = bundle.bounds,
-    c = bundle.mapCenter;
-  box(b.maxX - b.minX + 100, 0.12, b.maxZ - b.minZ + 100, c.x, -0.1, c.z, ground);
+  const c = bundle.mapCenter;
+  // Extend beyond the fog and the explorable nature belt: no exposed island edges.
+  const groundSize = Math.max(6000, bundle.extent * 20);
+  box(groundSize, 0.12, groundSize, c.x, -0.1, c.z, ground);
   const treePositions = [];
   for (const block of bundle.blocks) {
     const { x, z } = block.center;
@@ -160,6 +164,7 @@ export function buildLiveEnvironment(bundle) {
   return {
     group,
     setNightMode(night) {
+      nature.setNightMode(night);
       ground.color.setHex(night ? 0x263e34 : 0x91aa89);
       lawn.color.setHex(night ? 0x304b36 : 0x7eaa70);
       glow.emissiveIntensity = night ? 2.3 : 0.2;
