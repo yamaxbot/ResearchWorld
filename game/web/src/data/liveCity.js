@@ -1,5 +1,17 @@
-/** Stable square spiral: new plots expand the city without moving old plots. */
-export function slotPosition(slot) {
+export const BLOCK_PITCH = 156;
+const HOME_OFFSETS = [
+  [-40, -40],
+  [0, -40],
+  [40, -40],
+  [40, 0],
+  [40, 40],
+  [0, 40],
+  [-40, 40],
+  [-40, 0],
+];
+
+/** Stable neighborhoods: eight homes around a shared courtyard, streets around the whole block. */
+function spiralCell(slot) {
   if (slot === 0) return { x: 0, z: 0 };
   const k = Math.ceil((Math.sqrt(slot + 1) - 1) / 2);
   const side = 2 * k;
@@ -18,7 +30,144 @@ export function slotPosition(slot) {
     x = k;
     z = k - offset + side * 3;
   }
-  return { x: x * 38, z: z * 38 };
+  return { x, z };
+}
+
+export function slotPosition(slot) {
+  const cell = spiralCell(Math.floor(slot / HOME_OFFSETS.length));
+  const offset = HOME_OFFSETS[slot % HOME_OFFSETS.length];
+  return { x: cell.x * BLOCK_PITCH + offset[0], z: cell.z * BLOCK_PITCH + offset[1] };
+}
+
+function buildNeighborhoods(plots) {
+  const occupied = new Map();
+  for (const plot of plots) {
+    const index = Math.floor(plot.slot / HOME_OFFSETS.length);
+    const cell = spiralCell(index),
+      key = `${cell.x}:${cell.z}`;
+    if (!occupied.has(key))
+      occupied.set(key, {
+        id: `block_${index}`,
+        column: cell.x,
+        row: cell.z,
+        center: { x: cell.x * BLOCK_PITCH, z: cell.z * BLOCK_PITCH },
+        plotIds: [],
+      });
+    occupied.get(key).plotIds.push(plot.id);
+  }
+  const values = [...occupied.values()];
+  const minCol = values.length ? Math.min(...values.map((b) => b.column)) : 0;
+  const maxCol = values.length ? Math.max(...values.map((b) => b.column)) : 0;
+  const minRow = values.length ? Math.min(...values.map((b) => b.row)) : 0;
+  const maxRow = values.length ? Math.max(...values.map((b) => b.row)) : 0;
+  const blocks = [];
+  for (let col = minCol; col <= maxCol; col++)
+    for (let row = minRow; row <= maxRow; row++) {
+      const key = `${col}:${row}`;
+      blocks.push(
+        occupied.get(key) || {
+          id: `park_${col}_${row}`,
+          column: col,
+          row,
+          center: { x: col * BLOCK_PITCH, z: row * BLOCK_PITCH },
+          plotIds: [],
+        },
+      );
+    }
+  const roadNodes = [],
+    roadEdges = [],
+    pedNodes = [],
+    pedEdges = [],
+    areas = [],
+    crosswalks = [];
+  function link(edges, a, b, speed = 1.5) {
+    edges.push({ from: a, to: b, speedLimit: speed, laneOffset: speed > 2 ? 2.8 : 0 });
+    edges.push({ from: b, to: a, speedLimit: speed, laneOffset: speed > 2 ? 2.8 : 0 });
+  }
+  const entries = [];
+  for (let col = minCol; col <= maxCol + 1; col++)
+    for (let row = minRow; row <= maxRow + 1; row++) {
+      const id = `r_${col}_${row}`;
+      roadNodes.push({
+        id,
+        x: col * BLOCK_PITCH - BLOCK_PITCH / 2,
+        z: row * BLOCK_PITCH - BLOCK_PITCH / 2,
+        kind: 'intersection',
+      });
+      if (col > minCol) link(roadEdges, id, `r_${col - 1}_${row}`, 11);
+      if (row > minRow) link(roadEdges, id, `r_${col}_${row - 1}`, 11);
+      if (col === minCol || col === maxCol + 1 || row === minRow || row === maxRow + 1) entries.push(id);
+    }
+  const perimeter = [
+    [-64, -64],
+    [-20, -64],
+    [0, -64],
+    [20, -64],
+    [64, -64],
+    [64, -20],
+    [64, 0],
+    [64, 20],
+    [64, 64],
+    [20, 64],
+    [0, 64],
+    [-20, 64],
+    [-64, 64],
+    [-64, 20],
+    [-64, 0],
+    [-64, -20],
+  ];
+  const byCell = new Map(blocks.map((b) => [`${b.column}:${b.row}`, b]));
+  const plotById = new Map(plots.map((p) => [p.id, p]));
+  for (const block of blocks) {
+    const area = [];
+    const add = (id, x, z, kind = 'sidewalk') => {
+      pedNodes.push({ id, x: block.center.x + x, z: block.center.z + z, kind });
+      area.push(id);
+      return id;
+    };
+    const walk = perimeter.map(([x, z], i) => add(`p_${block.id}_w${i}`, x, z));
+    for (let i = 0; i < walk.length; i++) link(pedEdges, walk[i], walk[(i + 1) % walk.length]);
+    const hub = add(`p_${block.id}_hub`, 0, 0, 'park');
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const corner = add(`p_${block.id}_${sx}_${sz}`, sx * 20, sz * 20, 'park');
+        link(pedEdges, hub, corner);
+        const vertical = sz < 0 ? (sx < 0 ? 1 : 3) : sx < 0 ? 11 : 9;
+        const horizontal = sx < 0 ? (sz < 0 ? 15 : 13) : sz < 0 ? 5 : 7;
+        link(pedEdges, corner, walk[vertical]);
+        link(pedEdges, corner, walk[horizontal]);
+      }
+    for (const plotId of block.plotIds) {
+      const plot = plotById.get(plotId),
+        dx = plot.position.x - block.center.x,
+        dz = plot.position.z - block.center.z;
+      let x = dx,
+        z = dz;
+      if (dz) z -= Math.sign(dz) * 14;
+      else x -= Math.sign(dx) * 14;
+      add(plot.entranceNodeId, x, z, 'entrance');
+      const destination = dx && dz ? `p_${block.id}_${Math.sign(dx)}_${Math.sign(dz)}` : hub;
+      link(pedEdges, plot.entranceNodeId, destination);
+    }
+    const east = byCell.get(`${block.column + 1}:${block.row}`),
+      south = byCell.get(`${block.column}:${block.row + 1}`);
+    if (east) {
+      link(pedEdges, walk[6], `p_${east.id}_w14`);
+      crosswalks.push({ x: block.center.x + 78, z: block.center.z, axis: 'x' });
+    }
+    if (south) {
+      link(pedEdges, walk[10], `p_${south.id}_w2`);
+      crosswalks.push({ x: block.center.x, z: block.center.z + 78, axis: 'z' });
+    }
+    areas.push({ id: block.id, nodeIds: area });
+  }
+  const bounds = {
+    minX: minCol * BLOCK_PITCH - 108,
+    maxX: maxCol * BLOCK_PITCH + 108,
+    minZ: minRow * BLOCK_PITCH - 108,
+    maxZ: maxRow * BLOCK_PITCH + 108,
+  };
+  return { blocks, roadNodes, roadEdges, pedNodes, pedEdges, areas, crosswalks, entries, bounds };
 }
 
 export function createLiveCityBundle(raw) {
@@ -28,6 +177,8 @@ export function createLiveCityBundle(raw) {
   const plots = [];
   const technologies = raw.technologies.map((t, i) => {
     const position = slotPosition(t.slot);
+    const [localX, localZ] = HOME_OFFSETS[t.slot % HOME_OFFSETS.length];
+    const yaw = localZ ? (localZ < 0 ? 0 : Math.PI) : localX < 0 ? Math.PI / 2 : -Math.PI / 2;
     const districtId = t.districtId || 'research';
     if (!districts.has(districtId)) {
       districts.set(districtId, {
@@ -48,7 +199,8 @@ export function createLiveCityBundle(raw) {
       id: `plot_${t.id}`,
       districtId,
       position,
-      yaw: 0,
+      slot: t.slot,
+      yaw,
       buildableEnvelope: { maxWidth: 27, maxDepth: 27, maxHeight: 90 },
       entranceNodeId: `ent_${t.id}`,
     });
@@ -78,48 +230,15 @@ export function createLiveCityBundle(raw) {
       },
     };
   });
-  const extent = Math.max(
-    76,
-    ...plots.map((p) => Math.max(Math.abs(p.position.x), Math.abs(p.position.z)) + 38),
-  );
-  const half = Math.ceil(extent / 38);
-  const roadNodes = [],
-    pedNodes = [],
-    roadEdges = [],
-    pedEdges = [];
-  const link = (edges, a, b, speed) => {
-    edges.push({ from: a, to: b, speedLimit: speed, laneOffset: speed > 2 ? 2 : 0 });
-    edges.push({ from: b, to: a, speedLimit: speed, laneOffset: speed > 2 ? 2 : 0 });
-  };
-  for (let x = -half; x <= half; x++)
-    for (let z = -half; z <= half; z++) {
-      const id = `r_${x}_${z}`;
-      roadNodes.push({ id, x: x * 38 + 19, z: z * 38 + 19, kind: 'intersection' });
-      pedNodes.push({ id: 'p' + id, x: x * 38 + 14, z: z * 38 + 14, kind: 'sidewalk' });
-      if (x > -half) {
-        link(roadEdges, id, `r_${x - 1}_${z}`, 10);
-        link(pedEdges, 'p' + id, `pr_${x - 1}_${z}`, 1.5);
-      }
-      if (z > -half) {
-        link(roadEdges, id, `r_${x}_${z - 1}`, 10);
-        link(pedEdges, 'p' + id, `pr_${x}_${z - 1}`, 1.5);
-      }
-    }
-  for (const plot of plots) {
-    const x = Math.round(plot.position.x / 38),
-      z = Math.round(plot.position.z / 38);
-    pedNodes.push({
-      id: plot.entranceNodeId,
-      x: plot.position.x + 10,
-      z: plot.position.z + 13,
-      kind: 'entrance',
-    });
-    link(pedEdges, plot.entranceNodeId, `pr_${x}_${z}`, 1.5);
-  }
+  const network = buildNeighborhoods(plots);
+  const { bounds } = network;
+  const center = { x: (bounds.minX + bounds.maxX) / 2, z: (bounds.minZ + bounds.maxZ) / 2 };
+  const extent = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.58;
   return {
     ...raw,
     sourceMode: raw.mode,
     mode: 'live',
+    mapRevision: 'live-neighborhoods-v2',
     isSynthetic: false,
     assetManifest: manifest,
     plots,
@@ -127,23 +246,22 @@ export function createLiveCityBundle(raw) {
     districts: [...districts.values()],
     parkingLots: [],
     parks: [],
-    extent: extent + 24,
-    bounds: { minX: -extent - 30, maxX: extent + 30, minZ: -extent - 30, maxZ: extent + 30 },
+    blocks: network.blocks,
+    crosswalks: network.crosswalks,
+    pedestrianAreas: network.areas,
+    extent,
+    mapCenter: center,
+    bounds,
     startCamera: {
-      position: { x: extent * 1.25, y: extent * 1.1, z: extent * 1.25 },
-      target: { x: 0, y: 10, z: 0 },
+      position: { x: center.x + extent * 1.05, y: extent * 0.9, z: center.z + extent * 1.05 },
+      target: { x: center.x, y: 10, z: center.z },
     },
     roadGraph: {
-      version: 'live-grid-v1',
-      nodes: roadNodes,
-      edges: roadEdges,
-      entryNodeIds: [
-        roadNodes[0].id,
-        roadNodes[roadNodes.length - 1].id,
-        `r_${-half}_${half}`,
-        `r_${half}_${-half}`,
-      ],
+      version: 'live-neighborhoods-v2',
+      nodes: network.roadNodes,
+      edges: network.roadEdges,
+      entryNodeIds: network.entries,
     },
-    pedestrianGraph: { nodes: pedNodes, edges: pedEdges },
+    pedestrianGraph: { version: 'live-courtyards-v2', nodes: network.pedNodes, edges: network.pedEdges },
   };
 }

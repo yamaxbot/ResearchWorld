@@ -7,6 +7,21 @@ const DEFAULT_ACTIVITY_RULES = {
   version: 'demo-activity-rules-v1',
 };
 
+/** Decorative live-city population is independent of scientific scores and works without parking lots. */
+export function buildLiveActivityAllocation(bundle) {
+  const homes = bundle.technologies.length;
+  const occupied = (bundle.blocks || []).filter((block) => block.plotIds.length > 0).length;
+  const cars = homes ? Math.min(220, 64 + occupied * 12) : 0;
+  const pedestrians = homes ? Math.min(1100, 260 + homes * 8) : 0;
+  return {
+    backgroundCars: cars,
+    backgroundPedestrians: pedestrians,
+    byTechnology: {},
+    totalCars: cars,
+    totalPedestrians: pedestrians,
+  };
+}
+
 /**
  * Вычисляет аналитические цели активности вокруг здания независимо от FPS и вместимости парковок.
  */
@@ -52,7 +67,7 @@ export function allocateActivityBudget(targets, budget) {
   const backgroundCars = Math.min(maxCars, Math.max(0, Math.floor(budget.backgroundCars ?? 4)));
   const backgroundPedestrians = Math.min(
     maxPedestrians,
-    Math.max(0, Math.floor(budget.backgroundPedestrians ?? 6))
+    Math.max(0, Math.floor(budget.backgroundPedestrians ?? 6)),
   );
 
   const availCars = maxCars - backgroundCars;

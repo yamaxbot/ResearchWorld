@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { BUILDING_CATALOG } from '../../../../models/src/assets/buildings.js';
 import { setMaterialsNightMode } from '../../../../models/src/materials.js';
 import { deriveBuildingState, selectBuildingAsset } from '../domain/buildingState.js';
-import { deriveInterestActivity, allocateActivityBudget } from '../domain/activity.js';
+import {
+  deriveInterestActivity,
+  allocateActivityBudget,
+  buildLiveActivityAllocation,
+} from '../domain/activity.js';
 import { createSimulation, updateTraffic, reconcileAgents } from '../domain/simulation.js';
 import { getParkingSummary } from '../domain/parking.js';
 import { buildCityEnvironment } from './environment.js';
@@ -10,12 +14,13 @@ import { buildLiveEnvironment } from './liveEnvironment.js';
 import { createCameraController } from './cameraController.js';
 import { attachScenePicker } from './picking.js';
 import { createAgentRenderer } from './agentRenderer.js';
+import { createLiveAgentRenderer } from './liveAgentRenderer.js';
 
 const DYNAMICS_COLORS = {
-  growth: 0x10b981,   // бирюзово-зелёный (рост)
-  stable: 0x64748b,   // спокойный сланец (стабильно)
-  decline: 0xd97706,  // приглушённый янтарно-терракотовый (спад)
-  no_data: 0x94a3b8,  // нейтральный серый (нет данных)
+  growth: 0x10b981, // бирюзово-зелёный (рост)
+  stable: 0x64748b, // спокойный сланец (стабильно)
+  decline: 0xd97706, // приглушённый янтарно-терракотовый (спад)
+  no_data: 0x94a3b8, // нейтральный серый (нет данных)
 };
 
 const BUILDING_BY_ID = new Map(BUILDING_CATALOG.map((item) => [item.id, item]));
@@ -69,7 +74,7 @@ function createPlotPlinth(plot, dynamics) {
   // Базовая площадка участка
   const pad = new THREE.Mesh(
     new THREE.BoxGeometry(w, 0.14, d),
-    new THREE.MeshStandardMaterial({ color: 0xbfc5cc, roughness: 0.94 })
+    new THREE.MeshStandardMaterial({ color: 0xbfc5cc, roughness: 0.94 }),
   );
   pad.position.y = 0.07;
   pad.receiveShadow = true;
@@ -146,7 +151,10 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(containerEl.clientWidth || window.innerWidth, containerEl.clientHeight || window.innerHeight);
+  renderer.setSize(
+    containerEl.clientWidth || window.innerWidth,
+    containerEl.clientHeight || window.innerHeight,
+  );
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -161,9 +169,10 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
 
   const camera = new THREE.PerspectiveCamera(
     46,
-    (containerEl.clientWidth || window.innerWidth) / Math.max(1, containerEl.clientHeight || window.innerHeight),
+    (containerEl.clientWidth || window.innerWidth) /
+      Math.max(1, containerEl.clientHeight || window.innerHeight),
     1,
-    Math.max(700, sceneExtent * 8)
+    Math.max(700, sceneExtent * 8),
   );
 
   // Освещение
@@ -171,11 +180,14 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
   scene.add(hemiLight);
 
   const dirLight = new THREE.DirectionalLight(0xfff7e6, 1.35);
-  dirLight.position.set(85, 130, 75);
+  const lightCenter = bundle.mapCenter || { x: 0, z: 0 };
+  dirLight.position.set(lightCenter.x + 85, Math.max(130, sceneExtent * 1.1), lightCenter.z + 75);
+  dirLight.target.position.set(lightCenter.x, 0, lightCenter.z);
+  scene.add(dirLight.target);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(2048, 2048);
   dirLight.shadow.camera.near = 20;
-  dirLight.shadow.camera.far = 360;
+  dirLight.shadow.camera.far = Math.max(360, sceneExtent * 4);
   const sc = Math.max(115, sceneExtent);
   dirLight.shadow.camera.left = -sc;
   dirLight.shadow.camera.right = sc;
@@ -201,8 +213,9 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
   let selectableRegistry = [];
 
   function buildAllocationForBundle(targetBundle) {
+    if (targetBundle.mode === 'live') return buildLiveActivityAllocation(targetBundle);
     const targets = targetBundle.technologies.map((t) =>
-      deriveInterestActivity({ technologyId: t.id, interest: t.metrics.interest }, { version: 'demo-v1' })
+      deriveInterestActivity({ technologyId: t.id, interest: t.metrics.interest }, { version: 'demo-v1' }),
     );
     return allocateActivityBudget(targets, {
       maxCars: 22,
@@ -239,7 +252,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       { technologyId: tech.id, ...tech.metrics, lifecycle: tech.lifecycle },
       { version: 'demo-v1', minHeight: 14 },
       plot,
-      bundle.assetManifest
+      bundle.assetManifest,
     );
     const assetChoice = selectBuildingAsset(state, bundle.assetManifest, { neutralSchemeIdx: 4 });
     const catalogItem = BUILDING_BY_ID.get(assetChoice.assetId) || BUILDING_CATALOG[7];
@@ -256,7 +269,9 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       wrapper.add(plinth.group);
 
       if (tech.lifecycle === 'construction') {
-        wrapper.add(createConstructionOverlay(plot.buildableEnvelope.maxWidth, plot.buildableEnvelope.maxDepth));
+        wrapper.add(
+          createConstructionOverlay(plot.buildableEnvelope.maxWidth, plot.buildableEnvelope.maxDepth),
+        );
       }
 
       buildingsRoot.add(wrapper);
@@ -288,7 +303,13 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       inst.assetId = assetChoice.assetId;
     }
 
-    const targetScale = fitModelToPlot(inst.modelGroup, plot, state.targetScaleXZ, state.targetScaleY, state.targetHeight);
+    const targetScale = fitModelToPlot(
+      inst.modelGroup,
+      plot,
+      state.targetScaleXZ,
+      state.targetScaleY,
+      state.targetHeight,
+    );
     inst.state = state;
     inst.plinth.rimMat.color.setHex(DYNAMICS_COLORS[state.dynamics] ?? DYNAMICS_COLORS.stable);
 
@@ -323,7 +344,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
   // Симуляция агентов
   const initialAllocation = buildAllocationForBundle(bundle);
   const simulation = createSimulation(bundle, initialAllocation, 2026);
-  const agentRenderer = createAgentRenderer(scene);
+  const agentRenderer = bundle.mode === 'live' ? createLiveAgentRenderer(scene) : createAgentRenderer(scene);
   agentRenderer.sync(simulation, 0, reducedMotion);
 
   // Picking (выбор зданий кликом)
@@ -427,6 +448,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       isNight = Boolean(night);
       setMaterialsNightMode(isNight);
       environment.setNightMode(isNight);
+      agentRenderer.setNightMode?.(isNight);
       if (isNight) {
         scene.background.setHex(0x0f172a);
         scene.fog.color.setHex(0x0f172a);
@@ -481,9 +503,13 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
         const ownMaterials = new Set();
         for (const child of inst.wrapper.children) {
           if (child === inst.modelGroup) continue;
-          child.traverse(obj => { if (obj.material) for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) ownMaterials.add(mat); });
+          child.traverse((obj) => {
+            if (obj.material)
+              for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material])
+                ownMaterials.add(mat);
+          });
         }
-        ownMaterials.forEach(mat => mat.dispose());
+        ownMaterials.forEach((mat) => mat.dispose());
       }
       buildingInstances.clear();
       setMaterialsNightMode(false);

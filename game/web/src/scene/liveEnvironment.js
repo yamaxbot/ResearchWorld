@@ -1,57 +1,168 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-/** Streets follow the same grid as routes and plots, regardless of city size. */
+/** Large residential blocks: streets outside, gardens and pedestrian courtyards inside. */
 export function buildLiveEnvironment(bundle) {
   const group = new THREE.Group();
-  const extent = bundle.extent;
-  const groundMat = new THREE.MeshStandardMaterial({ color: 0x9fb597, roughness: 1 });
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x46505a, roughness: 0.95 });
-  const lineMat = new THREE.MeshStandardMaterial({ color: 0xd5d4ba, roughness: 1 });
-  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xb6bcb5, roughness: 1 });
-  function box(w, h, d, x, y, z, mat) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    mesh.position.set(x, y, z);
+  const material = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.93 });
+  const ground = material(0x91aa89),
+    lawn = material(0x7eaa70),
+    pavement = material(0xc8cbc0);
+  const road = material(0x414951),
+    marking = material(0xe7e2ca),
+    path = material(0xdacdb5);
+  const wood = material(0x946d4d),
+    metal = material(0x414b51),
+    bark = material(0x77604b);
+  const glow = new THREE.MeshStandardMaterial({
+    color: 0xffe6af,
+    emissive: 0xffd692,
+    emissiveIntensity: 0.2,
+  });
+  const batches = new Map(),
+    transform = new THREE.Object3D();
+  function box(w, h, d, x, y, z, mat, yaw = 0) {
+    transform.position.set(x, y, z);
+    transform.rotation.set(0, yaw, 0);
+    transform.scale.set(1, 1, 1);
+    transform.updateMatrix();
+    const geometry = new THREE.BoxGeometry(w, h, d).applyMatrix4(transform.matrix);
+    if (!batches.has(mat)) batches.set(mat, []);
+    batches.get(mat).push(geometry);
+  }
+  const b = bundle.bounds,
+    c = bundle.mapCenter;
+  box(b.maxX - b.minX + 100, 0.12, b.maxZ - b.minZ + 100, c.x, -0.1, c.z, ground);
+  const treePositions = [];
+  for (const block of bundle.blocks) {
+    const { x, z } = block.center;
+    box(142, 0.18, 142, x, 0.06, z, pavement);
+    box(121, 0.08, 121, x, 0.17, z, lawn);
+    box(48, 0.07, 48, x, 0.21, z, pavement);
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        // Seating stays beside the walking routes, rather than across their centre.
+        const bx = x + sx * 14,
+          bz = z + sz * 6;
+        box(3.2, 0.18, 0.9, bx, 0.85, bz, wood);
+        box(3.2, 0.7, 0.15, bx, 1.2, bz + sz * 0.5, wood);
+        for (const dx of [-1.15, 1.15]) box(0.15, 0.65, 0.75, bx + dx, 0.5, bz, metal);
+        treePositions.push({ x: x + sx * 10, z: z + sz * 17, scale: 0.85 });
+        treePositions.push({ x: x + sx * 60, z: z + sz * 60, scale: 1.15 });
+      }
+    for (const side of [-1, 1])
+      for (const offset of [-40, 0, 40]) {
+        treePositions.push({ x: x + side * 60, z: z + offset, scale: 1.0 });
+        treePositions.push({ x: x + offset, z: z + side * 60, scale: 1.0 });
+      }
+    // Unused building positions become planted land, never fake analytical buildings.
+    const occupied = new Set(
+      bundle.plots.filter((p) => block.plotIds.includes(p.id)).map((p) => `${p.position.x},${p.position.z}`),
+    );
+    for (const dx of [-40, 0, 40])
+      for (const dz of [-40, 0, 40]) {
+        if ((dx === 0 && dz === 0) || occupied.has(`${x + dx},${z + dz}`)) continue;
+        box(25, 0.07, 25, x + dx, 0.23, z + dz, lawn);
+        for (const shift of [-6, 6])
+          treePositions.push({ x: x + dx + shift, z: z + dz + shift / 2, scale: 1.1 });
+      }
+    for (const offset of [-45, 45])
+      for (const side of [-1, 1]) {
+        const lx = x + side * 69,
+          lz = z + offset;
+        box(0.18, 6.8, 0.18, lx, 3.55, lz, metal);
+        box(1.25, 0.18, 0.6, lx - side * 0.45, 7, lz, metal);
+        box(0.85, 0.12, 0.44, lx - side * 0.45, 6.85, lz, glow);
+      }
+  }
+  const roadNodes = new Map(bundle.roadGraph.nodes.map((n) => [n.id, n]));
+  const paintedRoads = new Set();
+  for (const edge of bundle.roadGraph.edges) {
+    const key = [edge.from, edge.to].sort().join(':');
+    if (paintedRoads.has(key)) continue;
+    paintedRoads.add(key);
+    const a = roadNodes.get(edge.from),
+      d = roadNodes.get(edge.to),
+      length = Math.hypot(d.x - a.x, d.z - a.z);
+    const vertical = Math.abs(d.x - a.x) < 0.1;
+    box(vertical ? 12 : length, 0.09, vertical ? length : 12, (a.x + d.x) / 2, 0.035, (a.z + d.z) / 2, road);
+    for (let along = 12; along < length - 9; along += 13) {
+      const t = along / length,
+        x = a.x + (d.x - a.x) * t,
+        z = a.z + (d.z - a.z) * t;
+      const crossing = bundle.crosswalks.some((w) => Math.hypot(w.x - x, w.z - z) < 9);
+      if (!crossing) box(vertical ? 0.2 : 4.8, 0.02, vertical ? 4.8 : 0.2, x, 0.092, z, marking);
+    }
+  }
+  for (const node of roadNodes.values()) box(12, 0.09, 12, node.x, 0.035, node.z, road);
+  const pedNodes = new Map(bundle.pedestrianGraph.nodes.map((n) => [n.id, n]));
+  const paintedPaths = new Set();
+  for (const edge of bundle.pedestrianGraph.edges) {
+    const key = [edge.from, edge.to].sort().join(':');
+    if (paintedPaths.has(key)) continue;
+    paintedPaths.add(key);
+    const a = pedNodes.get(edge.from),
+      d = pedNodes.get(edge.to);
+    // Cross-street connections use the road's zebra marking, not a raised path over asphalt.
+    if (bundle.crosswalks.some((w) => Math.hypot(w.x - (a.x + d.x) / 2, w.z - (a.z + d.z) / 2) < 1)) continue;
+    box(
+      2.6,
+      0.045,
+      Math.hypot(d.x - a.x, d.z - a.z) + 0.4,
+      (a.x + d.x) / 2,
+      0.23,
+      (a.z + d.z) / 2,
+      path,
+      Math.atan2(d.x - a.x, d.z - a.z),
+    );
+  }
+  for (const crossing of bundle.crosswalks) {
+    for (let offset = -4.5; offset <= 4.5; offset += 1.5) {
+      box(
+        crossing.axis === 'x' ? 12 : 0.7,
+        0.02,
+        crossing.axis === 'x' ? 0.7 : 12,
+        crossing.x + (crossing.axis === 'z' ? offset : 0),
+        0.105,
+        crossing.z + (crossing.axis === 'x' ? offset : 0),
+        marking,
+      );
+    }
+  }
+  for (const [mat, geometries] of batches) {
+    const merged = mergeGeometries(geometries, false);
+    geometries.forEach((g) => g.dispose());
+    const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     group.add(mesh);
-    return mesh;
   }
-  box(extent * 2 + 90, 0.1, extent * 2 + 90, 0, -0.08, 0, groundMat);
-  for (let p = -Math.ceil(extent / 38); p <= Math.ceil(extent / 38); p++) {
-    const v = p * 38 + 19;
-    box(11, 0.08, extent * 2, v, 0, 0, sidewalkMat);
-    box(extent * 2, 0.08, 11, 0, 0, v, sidewalkMat);
-    box(7, 0.09, extent * 2, v, 0.03, 0, roadMat);
-    box(extent * 2, 0.09, 7, 0, 0.03, v, roadMat);
-    for (let q = -extent + 8; q < extent; q += 12) {
-      box(0.18, 0.01, 3.8, v, 0.09, q, lineMat);
-      box(3.8, 0.01, 0.18, q, 0.09, v, lineMat);
-    }
-  }
-  // Repeated low-poly street trees use GPU instancing.
-  const count = bundle.plots.length * 2;
-  const foliage = new THREE.MeshStandardMaterial({ color: 0x568260, roughness: 1, flatShading: true });
-  const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(1.7, 4.6, 6), foliage, count);
+  const foliage = new THREE.MeshStandardMaterial({ color: 0x4e8056, roughness: 1, flatShading: true });
+  const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 6, 7), foliage, treePositions.length);
   const trunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.2, 0.28, 2.4, 5),
-    new THREE.MeshStandardMaterial({ color: 0x75624c }),
-    count,
+    new THREE.CylinderGeometry(0.24, 0.34, 3, 6),
+    bark,
+    treePositions.length,
   );
-  const dummy = new THREE.Object3D();
-  let n = 0;
-  for (const p of bundle.plots)
-    for (const dx of [-13.5, 13.5]) {
-      dummy.position.set(p.position.x + dx, 4.2, p.position.z - 12);
-      dummy.updateMatrix();
-      trees.setMatrixAt(n, dummy.matrix);
-      dummy.position.y = 1.2;
-      dummy.updateMatrix();
-      trunks.setMatrixAt(n++, dummy.matrix);
-    }
-  group.add(trees, trunks);
+  for (let i = 0; i < treePositions.length; i++) {
+    const t = treePositions[i];
+    transform.rotation.set(0, i * 1.7, 0);
+    transform.scale.setScalar(t.scale);
+    transform.position.set(t.x, 5 * t.scale, t.z);
+    transform.updateMatrix();
+    crowns.setMatrixAt(i, transform.matrix);
+    transform.position.y = 1.5 * t.scale;
+    transform.updateMatrix();
+    trunks.setMatrixAt(i, transform.matrix);
+  }
+  crowns.castShadow = true;
+  trunks.castShadow = true;
+  group.add(crowns, trunks);
   return {
     group,
     setNightMode(night) {
-      groundMat.color.setHex(night ? 0x263e34 : 0x9fb597);
+      ground.color.setHex(night ? 0x263e34 : 0x91aa89);
+      lawn.color.setHex(night ? 0x304b36 : 0x7eaa70);
+      glow.emissiveIntensity = night ? 2.3 : 0.2;
     },
     dispose() {
       const geometries = new Set(),

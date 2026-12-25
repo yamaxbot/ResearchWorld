@@ -110,6 +110,7 @@ async function refreshCatalog(signal) {
     : 'Первый набор данных ещё готовится. Демонстрация доступна отдельно.';
 }
 function liveInfo(bundle) {
+  $('live-city-population').textContent = '';
   const weak = bundle.sourceMode === 'weak';
   $('live-city-info').hidden = false;
   $('live-city-title').textContent = bundle.cityName;
@@ -290,6 +291,11 @@ $('global-search').addEventListener('input', () => {
 });
 setInterval(() => {
   if (sceneHandle && currentBundle.isSynthetic) demoControls.updateStats(sceneHandle.getMetricsSnapshot());
+  if (sceneHandle && !currentBundle.isSynthetic) {
+    const stats = sceneHandle.getMetricsSnapshot();
+    $('live-city-population').textContent =
+      `На улицах: ${stats.pedestriansCount} пешеходов · ${stats.carsCount} автомобилей`;
+  }
 }, 700);
 addEventListener('hashchange', () => handleRoute().catch(console.error));
 handleRoute().catch(console.error);
