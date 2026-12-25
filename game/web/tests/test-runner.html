@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>ResearchWorld Demo — Domain &amp; Data Tests</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #10141c; color: #e6edf3; padding: 20px; }
+    h1 { font-size: 18px; margin-bottom: 12px; }
+    #summary { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
+    #summary.pass { background: #123524; color: #7ef2a9; border: 1px solid #1f6b43; }
+    #summary.fail { background: #3b171b; color: #ff99a4; border: 1px solid #7d2932; }
+    ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+    li { padding: 8px 10px; border-radius: 6px; background: #171d29; border: 1px solid #263144; font-size: 13px; }
+    li.pass { border-left: 4px solid #38c172; }
+    li.fail { border-left: 4px solid #ef4444; }
+    .err { color: #ff99a4; margin-top: 4px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>ResearchWorld — Модульные тесты (Tasks 1–3)</h1>
+  <div id="summary">Запуск тестов...</div>
+  <ul id="list"></ul>
+
+  <script type="module">
+    import { runAllTests } from './harness.js';
+
+    const summary = await runAllTests([
+      { name: 'data.test.js', load: () => import('./data.test.js') },
+      { name: 'domain-buildings-activity.test.js', load: () => import('./domain-buildings-activity.test.js') },
+      { name: 'domain-simulation.test.js', load: () => import('./domain-simulation.test.js') },
+    ]);
+
+    const summaryEl = document.getElementById('summary');
+    summaryEl.textContent = `Итого: ${summary.passed}/${summary.total} пройдено, провалено: ${summary.failed}`;
+    summaryEl.className = summary.failed === 0 ? 'pass' : 'fail';
+
+    const listEl = document.getElementById('list');
+    for (const r of summary.results) {
+      const li = document.createElement('li');
+      li.className = r.passed ? 'pass' : 'fail';
+      const title = document.createElement('div');
+      title.textContent = `${r.passed ? 'PASS' : 'FAIL'} — ${r.name}`;
+      li.appendChild(title);
+      if (r.error) {
+        const err = document.createElement('div');
+        err.className = 'err';
+        err.textContent = r.error;
+        li.appendChild(err);
+      }
+      listEl.appendChild(li);
+    }
+  </script>
+</body>
+</html>
