@@ -713,6 +713,30 @@ function buildParks() {
   }));
 }
 
+/**
+ * Генерирует детерминированный синтетический ряд публикаций (2020–2026) для демо-технологии,
+ * чтобы перемотка времени работала и в изолированном демо-городе.
+ * Технологии с `popularity === null` (no_data) остаются без ряда.
+ */
+function buildSyntheticYearCounts(tech) {
+  if (tech.metrics.popularity === null || tech.metrics.popularity === undefined) return {};
+  const endVol = Math.max(120, Math.round(tech.metrics.popularity * 12000));
+  const dyn = tech.metrics.dynamics;
+  // Кривые траекторий от 2020 к 2026 в зависимости от заданной динамики демо-технологии
+  const curve =
+    dyn === 'growth'
+      ? [0.12, 0.19, 0.31, 0.48, 0.67, 0.85, 1.0]
+      : dyn === 'decline'
+        ? [1.32, 1.38, 1.34, 1.24, 1.15, 1.07, 1.0]
+        : [0.76, 0.81, 0.86, 0.9, 0.94, 0.97, 1.0];
+  const years = [2020, 2021, 2022, 2023, 2024, 2025, 2026];
+  const counts = {};
+  for (let i = 0; i < years.length; i++) {
+    counts[String(years[i])] = Math.max(15, Math.round(endVol * curve[i]));
+  }
+  return counts;
+}
+
 export function createDemoAiCityBundle() {
   return {
     mode: 'demo',
@@ -723,6 +747,7 @@ export function createDemoAiCityBundle() {
     cityId: 'artificial-intelligence',
     cityName: 'Искусственный интеллект',
     generatedAt: '2026-12-25',
+    referenceYear: 2026,
     bounds: { minX: -110, maxX: 110, minZ: -110, maxZ: 110 },
     startCamera: {
       position: { x: 148, y: 128, z: 154 },
@@ -732,6 +757,8 @@ export function createDemoAiCityBundle() {
     plots: buildPlots(),
     technologies: BASE_TECHNOLOGIES.map((t) => ({
       ...t,
+      score: t.metrics.popularity === null ? 0 : Math.round(t.metrics.popularity * 100),
+      yearCounts: buildSyntheticYearCounts(t),
       assetFamily: { tiers: [...t.assetFamily.tiers], schemeIdx: t.assetFamily.schemeIdx },
       metrics: { ...t.metrics },
       narrative: {

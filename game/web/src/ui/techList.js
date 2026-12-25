@@ -92,6 +92,13 @@ export function createTechListController(elements, callbacks) {
       populateDistrictOptions(bundle.districts);
       render();
     },
+    /** Обновляет метрики и динамику в списке при перемотке времени, сохраняя фильтры и прокрутку. */
+    updateBundleKeepFilters(nextBundle) {
+      bundle = nextBundle;
+      const prevScroll = listContainer.scrollTop;
+      render();
+      listContainer.scrollTop = prevScroll;
+    },
     setSelected(techId) {
       selectedId = techId || null;
       render();

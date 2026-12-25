@@ -11,8 +11,17 @@ const DEFAULT_ACTIVITY_RULES = {
 export function buildLiveActivityAllocation(bundle) {
   const homes = bundle.technologies.length;
   const occupied = (bundle.blocks || []).filter((block) => block.plotIds.length > 0).length;
-  const cars = homes ? Math.min(220, 64 + occupied * 12) : 0;
-  const pedestrians = homes ? Math.min(1100, 260 + homes * 8) : 0;
+  // Небольшие пользовательские города (1–7 зданий, 1 квартал) получают соразмерный трафик без заторов
+  const cars = !homes
+    ? 0
+    : homes < 8
+      ? Math.min(48, Math.max(10, homes * 6))
+      : Math.min(220, 64 + occupied * 12);
+  const pedestrians = !homes
+    ? 0
+    : homes < 8
+      ? Math.min(220, Math.max(24, homes * 26))
+      : Math.min(1100, 260 + homes * 8);
   return {
     backgroundCars: cars,
     backgroundPedestrians: pedestrians,

@@ -9,7 +9,7 @@ export function renderCatalogView(containerEl, cities) {
     const sector = document.createElement('div');
     sector.className = 'city-sector';
     const number = document.createElement('span');
-    number.textContent = `НАПРАВЛЕНИЕ / ${String(index + 1).padStart(2, '0')}`;
+    number.textContent = `0${index + 1}`.slice(-2) + ' / НАПРАВЛЕНИЕ';
     const symbol = document.createElement('span');
     symbol.className = 'sector-symbol';
     symbol.setAttribute('aria-hidden', 'true');
@@ -68,6 +68,23 @@ export function renderCatalogView(containerEl, cities) {
 
 export function renderDistrictBar(containerEl, districts, onSelectDistrict) {
   containerEl.innerHTML = '';
+  containerEl.classList.remove('collapsed');
+  if (!districts || districts.length === 0) return;
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.id = 'btn-collapse-districts';
+  toggleBtn.className = 'district-toggle-btn';
+  toggleBtn.setAttribute('aria-expanded', 'true');
+  toggleBtn.title = 'Свернуть / развернуть панель районов';
+  toggleBtn.textContent = '−';
+  toggleBtn.addEventListener('click', () => {
+    const collapsed = containerEl.classList.toggle('collapsed');
+    toggleBtn.textContent = collapsed ? `Районы (${districts.length}) +` : '−';
+    toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+  });
+  containerEl.appendChild(toggleBtn);
+
   for (const d of districts) {
     const btn = document.createElement('button');
     btn.type = 'button';

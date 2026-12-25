@@ -1,5 +1,7 @@
 # Модель данных и контракты
 
+Дополнение 2026-12-26: клиент добавляет `timelineStats` и `timeline` к копии bundle; это производная проекция, не новая запись SQLite. «Мой город» хранит snapshot-технологии в localStorage (`researchworld:custom-city:v1`) и переносится JSON-файлом `researchworld-custom-city`. Формат и ограничения — в [руководстве клиента](../game/web/FEATURES.md).
+
 Реализованный локальный контракт: SQLite works/memberships/state/plots, JSON city snapshot и единый release с поисковым индексом. Поля и API описаны в [рабочем модуле](../signal-search/README.md). Модель ниже описывает более широкую целевую систему.
 
 Статус: проект логических контрактов; это не миграции БД и не готовая OpenAPI-схема.

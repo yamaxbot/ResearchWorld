@@ -1,5 +1,6 @@
 import { deriveBuildingState } from '../domain/buildingState.js';
 import { deriveInterestActivity } from '../domain/activity.js';
+import { formatTimelineDate } from '../domain/timeline.js';
 
 const DYNAMICS_LABELS = {
   growth: 'Рост интереса',
@@ -31,7 +32,49 @@ export function loadTechnologyNarrative(technologyId, bundle) {
 }
 
 /**
- * Управление карточкой технологии (openTechnologyCard / closeTechnologyCard).
+ * Вычисляет форматированные подписи метрик технологии с учётом активного среза таймлайна.
+ */
+function formatTechCardMetrics(tech, bundle, bState, activity) {
+  const popText =
+    bState.quality === 'no_data'
+      ? 'Нет данных'
+      : `${Math.round(bState.rawPopularity * 100)} / 100${bState.capped ? ' (огр. на 3D)' : ''}`;
+  const spreadText =
+    tech.metrics.spread === null ? 'Нет данных' : `${Math.round(tech.metrics.spread * 100)}%`;
+  const maturityText =
+    tech.metrics.maturity === null
+      ? 'Нет данных'
+      : MATURITY_LABELS[tech.metrics.maturity] || String(tech.metrics.maturity);
+  const interestText =
+    activity.quality === 'no_data'
+      ? 'Нет данных (только фон)'
+      : `${Math.round(activity.interest * 100)}% · высота ~${Math.round(bState.targetHeight)} м`;
+
+  const ts = tech.timelineStats;
+  const activeYear = bundle.timeline?.year;
+  const annualText = ts
+    ? ts.annualCount.toLocaleString('ru-RU')
+    : (tech.analytics?.recentVolume ?? 0).toLocaleString('ru-RU');
+  const twoYearText = ts
+    ? ts.twoYearVolume.toLocaleString('ru-RU')
+    : (tech.analytics?.recentVolume ?? 0).toLocaleString('ru-RU');
+  const growthVal = ts ? ts.growth : (tech.analytics?.growth ?? 0);
+  const growthText = `${((2 ** growthVal - 1) * 100).toFixed(1)}%`;
+
+  return {
+    popText,
+    spreadText,
+    maturityText,
+    interestText,
+    annualText,
+    twoYearText,
+    growthText,
+    timelineLabel: Number.isFinite(activeYear) ? `Срез: ${formatTimelineDate(activeYear)}` : null,
+  };
+}
+
+/**
+ * Управление карточкой технологии (openTechnologyCard / closeTechnologyCard / updateTimelineMetrics).
  * Все тексты отображаются через textContent (защита от произвольного HTML).
  */
 export function createTechCardController(panelEl, callbacks) {
@@ -61,9 +104,10 @@ export function createTechCardController(panelEl, callbacks) {
       { technologyId: tech.id, interest: tech.metrics.interest },
       { version: 'demo-v1' },
     );
-    const lot = bundle.parkingLots.find((l) => l.districtId === tech.districtId);
+    const lot = (bundle.parkingLots || []).find((l) => l.districtId === tech.districtId);
     const lotLive = lot && sceneMetrics?.parking?.[lot.id];
     const narRes = loadTechnologyNarrative(technologyId, bundle);
+    const fmt = formatTechCardMetrics(tech, bundle, bState, activity);
 
     panelEl.innerHTML = '';
 
@@ -92,15 +136,21 @@ export function createTechCardController(panelEl, callbacks) {
     const badges = document.createElement('div');
     badges.className = 'card-badges';
 
-    const mkTag = (text, cls = '') => {
+    const mkTag = (text, cls = '', key = '') => {
       const s = document.createElement('span');
       s.className = cls ? `tag ${cls}` : 'tag';
+      if (key) s.dataset.tagKey = key;
       s.textContent = text;
       return s;
     };
 
     badges.appendChild(mkTag(`Район: ${district?.name || tech.districtId}`));
-    badges.appendChild(mkTag(DYNAMICS_LABELS[bState.dynamics] || bState.dynamics, bState.dynamics));
+    badges.appendChild(
+      mkTag(DYNAMICS_LABELS[bState.dynamics] || bState.dynamics, bState.dynamics, 'dynamics'),
+    );
+    if (fmt.timelineLabel) {
+      badges.appendChild(mkTag(fmt.timelineLabel, 'timeline-tag', 'timeline'));
+    }
     if (tech.lifecycle === 'construction') {
       badges.appendChild(mkTag('Стройплощадка · новое направление', 'construction'));
     }
@@ -114,20 +164,40 @@ export function createTechCardController(panelEl, callbacks) {
     );
     body.appendChild(badges);
 
-    // Кнопка приближения камеры
+    // Кнопки действий: приближение камеры + добавление в «Мой город» (для реальных технологий)
+    const actionRow = document.createElement('div');
+    actionRow.className = 'card-action-row';
+
     const focusBtn = document.createElement('button');
     focusBtn.type = 'button';
     focusBtn.className = 'nav-btn primary';
     focusBtn.id = 'btn-focus-building';
-    focusBtn.textContent = 'Приблизить камеру к зданию';
+    focusBtn.textContent = 'Приблизить камеру';
     focusBtn.addEventListener('click', () => callbacks.onFocus?.(tech.id));
-    body.appendChild(focusBtn);
+    actionRow.appendChild(focusBtn);
+
+    if (!bundle.isSynthetic && callbacks.onToggleCustomCity) {
+      const saved = Boolean(callbacks.isInCustomCity?.(tech.id));
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.id = 'btn-save-custom-city';
+      saveBtn.className = saved ? 'nav-btn custom-save-btn saved' : 'nav-btn custom-save-btn';
+      saveBtn.textContent = saved ? '✓ В моём городе' : '+ В мой город';
+      saveBtn.addEventListener('click', () => {
+        const nowSaved = callbacks.onToggleCustomCity?.(tech, bundle);
+        saveBtn.classList.toggle('saved', Boolean(nowSaved));
+        saveBtn.textContent = nowSaved ? '✓ В моём городе' : '+ В мой город';
+      });
+      actionRow.appendChild(saveBtn);
+    }
+
+    body.appendChild(actionRow);
 
     // Сетка метрик
     const metricsGrid = document.createElement('div');
     metricsGrid.className = 'metrics-grid';
 
-    const addMetric = (label, val) => {
+    const addMetric = (label, val, key = '') => {
       const box = document.createElement('div');
       box.className = 'metric-box';
       const l = document.createElement('div');
@@ -135,41 +205,25 @@ export function createTechCardController(panelEl, callbacks) {
       l.textContent = label;
       const v = document.createElement('div');
       v.className = 'metric-val';
+      if (key) v.dataset.metricKey = key;
       v.textContent = val;
       box.append(l, v);
       metricsGrid.appendChild(box);
     };
 
-    const popText =
-      bState.quality === 'no_data'
-        ? 'Нет данных'
-        : `${Math.round(bState.rawPopularity * 100)} / 100${bState.capped ? ' (огр. на 3D)' : ''}`;
-    const spreadText =
-      tech.metrics.spread === null ? 'Нет данных' : `${Math.round(tech.metrics.spread * 100)}%`;
-    const maturityText =
-      tech.metrics.maturity === null
-        ? 'Нет данных'
-        : MATURITY_LABELS[tech.metrics.maturity] || String(tech.metrics.maturity);
-    const interestText =
-      activity.quality === 'no_data'
-        ? 'Нет данных (только фон)'
-        : `${Math.round(activity.interest * 100)}% · высота ~${Math.round(bState.targetHeight)} м`;
-
     addMetric(
-      bundle.sourceMode === 'weak' ? 'Потенциал сигнала (высота)' : 'Научная популярность (высота)',
-      popText,
+      bundle.sourceMode === 'weak' ? 'Потенциал сигнала (высота)' : 'Индекс высоты на срезе',
+      fmt.popText,
+      'pop',
     );
     if (bundle.isSynthetic) {
-      addMetric('Распространение (основание)', spreadText);
-      addMetric('Зрелость (архитектура)', maturityText);
-      addMetric('Относительный интерес', interestText);
+      addMetric('Распространение (основание)', fmt.spreadText, 'spread');
+      addMetric('Зрелость (архитектура)', fmt.maturityText, 'maturity');
+      addMetric('Относительный интерес', fmt.interestText, 'interest');
     } else {
-      addMetric(`Публикации за 730 дней`, tech.analytics.recentVolume.toLocaleString('ru-RU'));
-      addMetric(
-        'Сглаженный рост к двум предыдущим годам',
-        `${((2 ** tech.analytics.growth - 1) * 100).toFixed(1)}%`,
-      );
-      addMetric('Зрелость и рыночный спрос', 'Не оцениваются');
+      addMetric('Публикаций в выбранный год', fmt.annualText, 'annual');
+      addMetric('Объём за 2 года на срезе', fmt.twoYearText, 'twoYear');
+      addMetric('Сглаженный рост к прошлым годам', fmt.growthText, 'growth');
     }
 
     if (lotLive) {
@@ -240,48 +294,61 @@ export function createTechCardController(panelEl, callbacks) {
         body.appendChild(relSec);
       }
 
-      if (bundle.isSynthetic) addListSec('Источники (демо)', nar.sources);
-      else {
+      if (bundle.isSynthetic) {
+        addListSec('Источники (демо)', nar.sources);
+      } else {
         addTextSec(
           'Как читать оценку',
           bundle.sourceMode === 'weak'
             ? 'Индекс учитывает рост, ускорение и достаточность публикаций небольшого направления. Он не является вероятностью будущей популярности. Список кандидатов ограничен покрытием собранного корпуса.'
-            : 'Индекс отражает объём публикаций по теме за последние 730 завершённых дней на фиксированной логарифмической шкале этого направления. Это научный интерес, а не число внедрений.',
+            : 'Высота отражает объём публикаций по теме на фиксированной шкале этого направления в выбранный момент времени. Это научный интерес, а не число внедрений.',
         );
-        if (tech.analytics.windowLabel) addTextSec('Окно измерения', tech.analytics.windowLabel);
+        if (tech.analytics?.windowLabel) addTextSec('Окно последнего среза', tech.analytics.windowLabel);
         addTextSec(
           'Описание',
           tech.textStatus === 'qwen'
             ? `Подготовлено локальной моделью ${tech.textModel}. Проверьте содержание по первоисточникам.`
             : 'Русское описание пока не подготовлено. Исходная тема и источники доступны.',
         );
+
         const timeline = document.createElement('section');
         timeline.className = 'card-section';
         const heading = document.createElement('h3');
-        heading.textContent = 'Публикации по годам';
+        heading.textContent = 'Публикации по годам (2020–2026)';
         timeline.appendChild(heading);
-        const max = Math.max(1, ...Object.values(tech.yearCounts));
-        for (const [year, count] of Object.entries(tech.yearCounts).sort()) {
+
+        const activeIntYear = Number.isFinite(bundle.timeline?.year)
+          ? Math.round(bundle.timeline.year)
+          : bundle.referenceYear;
+        const max = Math.max(1, ...Object.values(tech.yearCounts || {}));
+
+        for (const [year, count] of Object.entries(tech.yearCounts || {}).sort()) {
           const row = document.createElement('div');
-          row.className = 'year-row';
+          row.className = Number(year) === activeIntYear ? 'year-row active-year' : 'year-row';
+          row.dataset.year = year;
+
           const label = document.createElement('span');
           label.textContent = `${year}${Number(year) === bundle.referenceYear ? ' *' : ''}`;
+
           const track = document.createElement('div');
           track.className = 'year-track';
           const bar = document.createElement('i');
           bar.style.width = `${(count / max) * 100}%`;
           track.appendChild(bar);
+
           const value = document.createElement('span');
           value.textContent = count.toLocaleString('ru-RU');
           row.append(label, track, value);
           timeline.appendChild(row);
         }
+
         const note = document.createElement('p');
         note.className = 'card-note';
         note.textContent =
           '* Неполный год. Числа — годовые агрегаты OpenAlex по основной теме, а не размер нашей выборки.';
         timeline.appendChild(note);
         body.appendChild(timeline);
+
         const evidence = document.createElement('section');
         evidence.className = 'card-section';
         const h = document.createElement('h3');
@@ -318,9 +385,61 @@ export function createTechCardController(panelEl, callbacks) {
     panelEl.hidden = false;
   }
 
+  /**
+   * Обновляет живые показатели открытой карточки при перемотке времени без перестройки DOM
+   * и без сброса положения прокрутки пользователя.
+   *
+   * @param {object} bundle - Спроектированный на текущий момент снимок города.
+   */
+  function updateTimelineMetrics(bundle) {
+    if (!currentTechId || panelEl.hidden) return;
+    const tech = bundle.technologies.find((t) => t.id === currentTechId);
+    if (!tech) return;
+    const plot = bundle.plots.find((p) => p.id === tech.plotId);
+    const bState = deriveBuildingState(
+      { technologyId: tech.id, ...tech.metrics, lifecycle: tech.lifecycle },
+      { version: 'demo-v1', minHeight: 14 },
+      plot,
+      bundle.assetManifest,
+    );
+    const activity = deriveInterestActivity(
+      { technologyId: tech.id, interest: tech.metrics.interest },
+      { version: 'demo-v1' },
+    );
+    const fmt = formatTechCardMetrics(tech, bundle, bState, activity);
+
+    const setMetric = (key, text) => {
+      const el = panelEl.querySelector(`[data-metric-key="${key}"]`);
+      if (el) el.textContent = text;
+    };
+    setMetric('pop', fmt.popText);
+    setMetric('annual', fmt.annualText);
+    setMetric('twoYear', fmt.twoYearText);
+    setMetric('growth', fmt.growthText);
+    setMetric('interest', fmt.interestText);
+
+    const dynTag = panelEl.querySelector('[data-tag-key="dynamics"]');
+    if (dynTag) {
+      dynTag.className = `tag ${bState.dynamics}`;
+      dynTag.textContent = DYNAMICS_LABELS[bState.dynamics] || bState.dynamics;
+    }
+    const tlTag = panelEl.querySelector('[data-tag-key="timeline"]');
+    if (tlTag && fmt.timelineLabel) {
+      tlTag.textContent = fmt.timelineLabel;
+    }
+
+    const activeIntYear = Number.isFinite(bundle.timeline?.year)
+      ? Math.round(bundle.timeline.year)
+      : bundle.referenceYear;
+    for (const row of panelEl.querySelectorAll('.year-row[data-year]')) {
+      row.classList.toggle('active-year', Number(row.dataset.year) === activeIntYear);
+    }
+  }
+
   return {
     openTechnologyCard,
     closeTechnologyCard,
+    updateTimelineMetrics,
     getCurrentId: () => currentTechId,
   };
 }
