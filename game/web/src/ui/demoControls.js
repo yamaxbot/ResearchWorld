@@ -95,6 +95,19 @@ export function createDemoControls(containerEl, callbacks) {
     statsEl.className = 'demo-stats';
     statsEl.textContent = `Машины: ${stats.carsCount} (на парковке: ${stats.parkedCarsCount}) · Пешеходы: ${stats.pedestriansCount}`;
     containerEl.appendChild(statsEl);
+
+    const collapseBtn = document.createElement('button');
+    collapseBtn.type = 'button';
+    collapseBtn.className = 'icon-btn demo-collapse-btn';
+    collapseBtn.setAttribute('aria-expanded', String(!containerEl.classList.contains('collapsed')));
+    collapseBtn.title = 'Свернуть / развернуть демо-панель';
+    collapseBtn.textContent = containerEl.classList.contains('collapsed') ? '+' : '−';
+    collapseBtn.addEventListener('click', () => {
+      const collapsed = containerEl.classList.toggle('collapsed');
+      collapseBtn.textContent = collapsed ? '+' : '−';
+      collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+    });
+    containerEl.appendChild(collapseBtn);
   }
 
   render();

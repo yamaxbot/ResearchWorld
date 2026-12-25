@@ -130,3 +130,91 @@ test('two cars spawned at segmentDist 0 on the same edge separate instead of ove
   updateTraffic(sim, 0.05);
   assertTrue(sim.cars[0].segmentDist > sim.cars[1].segmentDist, 'Leading car must advance while trailing car yields');
 });
+
+test('cars spawned after simTime > 0 enter from route start instead of popping mid-road', () => {
+  const bundle = createDemoAiCityBundle();
+  const sim = createSimulation(
+    bundle,
+    { backgroundCars: 0, backgroundPedestrians: 0, byTechnology: {}, totalCars: 0, totalPedestrians: 0 },
+    19,
+  );
+  // Advance simulation time past t=0, then request new background cars
+  updateTraffic(sim, 0.05);
+  reconcileAgents(sim, {
+    backgroundCars: 8,
+    backgroundPedestrians: 0,
+    byTechnology: {},
+    totalCars: 8,
+    totalPedestrians: 0,
+  });
+  assertTrue(sim.cars.length > 0, 'Should spawn new cars');
+  for (const car of sim.cars) {
+    assertEqual(car.segmentIdx, 0, `Car ${car.id} should enter at segmentIdx 0, not mid-route`);
+    assertEqual(car.segmentDist, 0, `Car ${car.id} should enter at segmentDist 0, not mid-road`);
+  }
+});
+
+test('background cars avoid instant 180-degree U-turns at perimeter intersections', () => {
+  const bundle = createDemoAiCityBundle();
+  const route = findRoute(bundle.roadGraph, 'r_nw', 'r_ne', 'car');
+  const lastSeg = route.segments[route.segments.length - 1];
+  const sim = createSimulation(
+    bundle,
+    { backgroundCars: 0, backgroundPedestrians: 0, byTechnology: {}, totalCars: 0, totalPedestrians: 0 },
+    31,
+  );
+  // Place 12 cars right at the end of r_nw -> r_ne and tick once so they choose their next route
+  for (let i = 0; i < 12; i++) {
+    sim.cars = [
+      {
+        id: `car_uturn_${i}`,
+        isBackground: true,
+        state: 'driving',
+        route,
+        segmentIdx: route.segments.length - 1,
+        segmentDist: lastSeg.length - 0.05,
+        x: lastSeg.endX,
+        z: lastSeg.endZ,
+        yaw: 0,
+        speed: 12,
+        reservationId: null,
+        lotId: null,
+        dwellRemaining: 0,
+      },
+    ];
+    updateTraffic(sim, 0.05);
+    const car = sim.cars[0];
+    assertTrue(Boolean(car && car.route?.segments?.length > 0), 'Car should continue smoothly');
+    const nextFirst = car.route.segments[0];
+    assertTrue(
+      nextFirst.toId !== lastSeg.fromId,
+      `Car ${car.id} made an instant 180° U-turn back to ${lastSeg.fromId}`,
+    );
+  }
+});
+
+test('existing cars and pedestrians never teleport discontinuously across frames', () => {
+  const bundle = createDemoAiCityBundle();
+  const sim = createSimulation(
+    bundle,
+    { backgroundCars: 6, backgroundPedestrians: 12, byTechnology: {}, totalCars: 6, totalPedestrians: 12 },
+    42,
+  );
+  for (let step = 0; step < 120; step++) {
+    const prevCarPos = new Map(sim.cars.map((c) => [c.id, { x: c.x, z: c.z }]));
+    const prevPedPos = new Map(sim.pedestrians.map((p) => [p.id, { x: p.x, z: p.z }]));
+    updateTraffic(sim, 0.05);
+    for (const c of sim.cars) {
+      const prev = prevCarPos.get(c.id);
+      if (!prev) continue;
+      const dist = Math.hypot(c.x - prev.x, c.z - prev.z);
+      assertTrue(dist < 6.5, `Car ${c.id} teleported ${dist.toFixed(2)}m in one 50ms tick`);
+    }
+    for (const p of sim.pedestrians) {
+      const prev = prevPedPos.get(p.id);
+      if (!prev) continue;
+      const dist = Math.hypot(p.x - prev.x, p.z - prev.z);
+      assertTrue(dist < 2.0, `Pedestrian ${p.id} teleported ${dist.toFixed(2)}m in one 50ms tick`);
+    }
+  }
+});

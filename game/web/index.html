@@ -4,8 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ResearchWorld — Атлас научных технологий</title>
-  <meta name="theme-color" content="#080e12" />
+  <meta name="theme-color" content="#f4f2ea" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./explorer.css" />
   <script type="importmap">
@@ -17,7 +23,26 @@
   }
   </script>
 </head>
-<body>
+<body data-view="atlas" data-night="false">
+  <!-- Верхняя картографическая полоса телеметрии в стиле felt.com -->
+  <div id="telemetry-rail" class="telemetry-rail" aria-label="Картографическая телеметрия">
+    <div class="telemetry-group">
+      <span><kbd id="tel-k1">ATLAS</kbd> <strong id="tel-v1">20 × 2</strong></span>
+      <span><kbd id="tel-k2">SPAN</kbd> <strong id="tel-v2">2020–2026</strong></span>
+      <span><kbd id="tel-k3">BRG</kbd> <strong id="tel-v3">045.0°</strong></span>
+      <span><kbd id="tel-k4">ZOOM</kbd> <strong id="tel-v4">11.0</strong></span>
+      <span id="tel-time-wrap" hidden><kbd>YEAR</kbd> <strong id="tel-year" class="tel-accent">2026</strong></span>
+      <span id="tel-speed-wrap" hidden><kbd>SPEED</kbd> <strong id="tel-speed">1x</strong></span>
+    </div>
+    <div class="telemetry-group telemetry-right">
+      <span><kbd>CRS</kbd> <strong id="tel-crs">OPENALEX:V2</strong></span>
+      <span class="tel-scale" aria-hidden="true">
+        <span class="tel-scalebar"><i></i><i></i><i></i></span>
+        <strong id="tel-scale-label">730 d</strong>
+      </span>
+    </div>
+  </div>
+
   <header id="topbar" class="topbar">
     <div class="topbar-left">
       <a href="#/" class="brand" id="nav-home">
@@ -31,61 +56,139 @@
 
     <nav class="topbar-nav" aria-label="Основная навигация">
       <a href="#/" class="nav-btn" id="btn-nav-catalog">Направления <span aria-hidden="true">↗</span></a>
+      <a href="#/my-city" class="nav-btn custom-city-btn" id="btn-nav-custom">✦ Мой город <span id="custom-city-count" class="nav-count-badge">0</span></a>
       <a href="#/demo" class="nav-btn" id="btn-nav-demo">Демо-экспедиция</a>
+      <a href="#/city/artificial-intelligence/popular" class="nav-btn primary topbar-cta" id="btn-nav-start">Открыть атлас</a>
     </nav>
-
-    <div class="topbar-actions" id="scene-toolbar" role="group" aria-label="Управление исследованием" hidden>
-      <button type="button" class="tool-btn" id="btn-overview" title="Вернуться к общему виду (клавиша R)">Общий вид</button>
-      <button type="button" class="tool-btn" id="btn-camera-mode" title="Переключить обзорную камеру и свободный полёт (WASD)">Камера: Обзор</button>
-      <button type="button" class="tool-btn" id="btn-night" aria-pressed="false">Ночь</button>
-      <button type="button" class="tool-btn" id="btn-reduced-motion" aria-pressed="false">Уменьшенная анимация</button>
-      <button type="button" class="tool-btn" id="btn-toggle-list" aria-expanded="false">Список (12)</button>
-      <button type="button" class="tool-btn" id="btn-toggle-legend" aria-expanded="false">Легенда</button>
-    </div>
   </header>
 
-  <!-- Маршрут #/: стартовый каталог всех 20 городов -->
+  <!-- Маршрут #/: стартовый каталог всех 20 направлений в стиле felt.com -->
   <main id="catalog-view" class="catalog-view" hidden>
     <section class="catalog-hero">
       <div class="hero-copy">
-        <p class="hero-eyebrow"><span class="signal-dot" aria-hidden="true"></span> НАБЛЮДАЯ ЗА БУДУЩИМ</p>
-        <h1>У каждой идеи<br>есть <em>горизонт.</em></h1>
+        <p class="hero-eyebrow"><span class="signal-dot" aria-hidden="true"></span> КАРТОГРАФИЯ НАУЧНЫХ СИГНАЛОВ · 2020–2026</p>
+        <h1>Атлас технологий,<br>которые <em>растут</em> прямо сейчас</h1>
         <p class="hero-desc">
-          Исследуйте науку как живой мир. Находите первые сигналы роста и технологии,
-          которые уже формируют научный ландшафт.
+          Исследуйте науку как живую пространственную карту. Перематывайте время от <mark>2020 к 2026 году</mark>
+          и наблюдайте, как ранние сигналы превращаются в масштабные технологические районы.
         </p>
         <div class="hero-actions">
-          <a href="#/city/artificial-intelligence/weak" class="nav-btn primary large">Начать исследование <span aria-hidden="true">↗</span></a>
+          <a href="#/city/artificial-intelligence/popular" class="nav-btn primary large">Открыть 3D-город <span aria-hidden="true">↗</span></a>
+          <a href="#/my-city" class="nav-btn large custom-hero-btn" id="btn-hero-custom">✦ Создать свой город</a>
           <a href="#catalog-heading" class="nav-btn large" id="btn-explore-directions">Все направления <span aria-hidden="true">↓</span></a>
         </div>
-        <p class="atlas-note">Научная активность, не рыночный спрос. Индекс слабого сигнала — исследовательская оценка, не гарантия будущего.</p>
+        <p class="atlas-note">Научная публикационная активность OpenAlex, не рыночный спрос. Индекс слабого сигнала — исследовательская оценка динамики, не прогноз вероятности.</p>
       </div>
+
+      <!-- Архивная картографическая иллюстрация в стиле туши, бумаги и акварели Felt -->
       <div class="hero-map" aria-hidden="true">
-        <div class="map-coordinate coordinate-top">RW / ОБЗОР НАУЧНОГО ЛАНДШАФТА</div>
-        <svg class="landscape-diagram" viewBox="0 0 580 440" fill="none">
-          <defs><linearGradient id="tower-light" x1="150" y1="80" x2="390" y2="360" gradientUnits="userSpaceOnUse"><stop stop-color="#9ce7da" stop-opacity=".7"/><stop offset="1" stop-color="#9ce7da" stop-opacity=".03"/></linearGradient></defs>
-          <g stroke="#66858a" stroke-opacity=".25"><ellipse cx="290" cy="285" rx="268" ry="108"/><ellipse cx="290" cy="285" rx="206" ry="82"/><ellipse cx="290" cy="285" rx="140" ry="56"/><path d="M22 285h536M290 177v216M80 215l420 140M80 355l420-140"/></g>
-          <g stroke="url(#tower-light)" fill="#102427" fill-opacity=".65" stroke-width="1.2">
-            <path d="m155 280 30-15 30 15v55l-30 15-30-15Zm0 0 30 15 30-15m-30 15v55"/>
-            <path d="m213 228 33-16 33 16v95l-33 16-33-16Zm0 0 33 16 33-16m-33 16v95"/>
-            <path d="m275 145 38-19 38 19v159l-38 19-38-19Zm0 0 38 19 38-19m-38 19v159"/>
-            <path d="m351 230 30-15 30 15v91l-30 15-30-15Zm0 0 30 15 30-15m-30 15v91"/>
-            <path d="m105 310 25-12 25 12v30l-25 12-25-12Zm0 0 25 12 25-12m-25 12v30"/>
-            <path d="m411 289 23-11 23 11v43l-23 11-23-11Zm0 0 23 11 23-11m-23 11v43"/>
+        <div class="map-coordinate coordinate-top">FIG 01 · ПРОЕКЦИЯ РОСТА ТЕХНОЛОГИЙ (2020 → 2026)</div>
+        <svg class="landscape-diagram" viewBox="0 0 600 440" fill="none">
+          <defs>
+            <radialGradient id="paper-wash-sand" cx="52%" cy="62%" r="48%">
+              <stop offset="0%" stop-color="#e9d8bd" stop-opacity=".85" />
+              <stop offset="60%" stop-color="#f0e6d2" stop-opacity=".42" />
+              <stop offset="100%" stop-color="#f4f2ea" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="paper-wash-sage" cx="30%" cy="68%" r="36%">
+              <stop offset="0%" stop-color="#cfe0d0" stop-opacity=".55" />
+              <stop offset="100%" stop-color="#f4f2ea" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="tower-fill" x1="160" y1="80" x2="420" y2="350" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#ffffff" stop-opacity=".96" />
+              <stop offset="1" stop-color="#ebe6d9" stop-opacity=".92" />
+            </linearGradient>
+            <linearGradient id="tower-accent" x1="270" y1="120" x2="355" y2="330" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#fff8f9" stop-opacity=".98" />
+              <stop offset="1" stop-color="#f8dce5" stop-opacity=".85" />
+            </linearGradient>
+          </defs>
+
+          <!-- Акварельные пятна ландшафта -->
+          <ellipse cx="310" cy="280" rx="255" ry="118" fill="url(#paper-wash-sand)" />
+          <ellipse cx="195" cy="300" rx="165" ry="76" fill="url(#paper-wash-sage)" />
+
+          <!-- Картографические изолинии и сетка -->
+          <g stroke="#1c1b18" stroke-opacity=".16" stroke-width="1">
+            <ellipse cx="295" cy="285" rx="262" ry="104" stroke-dasharray="4 4" />
+            <ellipse cx="295" cy="285" rx="198" ry="78" />
+            <ellipse cx="295" cy="285" rx="132" ry="52" />
+            <path d="M24 285h542M295 176v218M88 214l414 142M88 356l414-142" stroke-opacity=".1" />
           </g>
-          <g stroke="#90d6c9" stroke-opacity=".3"><path d="m283 175 22 11m-22 8 22 11m-22 8 22 11m-22 8 22 11m-22 8 22 11m-22 8 22 11m-22 8 22 11m-84-50 20 10m-20 8 20 10m-20 8 20 10m-20 8 20 10m126-53 16-8m-16 26 16-8m-16 26 16-8"/></g>
-          <g stroke="#c69b6b"><path d="M313 126V76h86M185 265v-55h-62"/><circle cx="313" cy="126" r="4" fill="#c69b6b"/><circle cx="185" cy="265" r="3" fill="#c69b6b"/></g>
-          <g fill="#a2b7ba" font-family="monospace" font-size="9" letter-spacing="1.7"><text x="321" y="67">НАУЧНЫЙ ИНТЕРЕС</text><text x="68" y="200">РАННИЙ СИГНАЛ</text><text x="225" y="418">ОТ ИДЕИ К ОТКРЫТИЮ</text></g>
+
+          <!-- Подсвеченная зона анализа (синий полигон как в Felt) -->
+          <polygon
+            points="210,275 295,232 390,272 315,326"
+            fill="#2674ba"
+            fill-opacity=".1"
+            stroke="#2674ba"
+            stroke-opacity=".55"
+            stroke-width="1.2"
+            stroke-dasharray="5 3"
+          />
+
+          <!-- Изометрические здания-технологии (тушь на бумаге) -->
+          <g stroke="#1c1b18" stroke-opacity=".82" fill="url(#tower-fill)" stroke-width="1.15" stroke-linejoin="round">
+            <!-- Малый ранний сигнал -->
+            <path d="m106 310 25-12 25 12v30l-25 12-25-12Zm0 0 25 12 25-12m-25 12v30" />
+            <!-- Средний рост -->
+            <path d="m158 278 30-15 30 15v56l-30 15-30-15Zm0 0 30 15 30-15m-30 15v56" />
+            <!-- Высокий технологический кластер -->
+            <path d="m216 226 33-16 33 16v97l-33 16-33-16Zm0 0 33 16 33-16m-33 16v97" />
+            <!-- Соседний растущий узел -->
+            <path d="m354 228 30-15 30 15v93l-30 15-30-15Zm0 0 30 15 30-15m-30 15v93" />
+            <!-- Спутник -->
+            <path d="m414 288 23-11 23 11v44l-23 11-23-11Zm0 0 23 11 23-11m-23 11v44" />
+          </g>
+
+          <!-- Главная растущая башня с фирменным акцентом Felt -->
+          <g stroke="#1c1b18" fill="url(#tower-accent)" stroke-width="1.35" stroke-linejoin="round">
+            <path d="m278 142 38-19 38 19v162l-38 19-38-19Zm0 0 38 19 38-19m-38 19v162" />
+          </g>
+
+          <!-- Этажная штриховка фасадов -->
+          <g stroke="#1c1b18" stroke-opacity=".24" stroke-width="1">
+            <path d="m286 174 22 11m-22 9 22 11m-22 9 22 11m-22 9 22 11m-22 9 22 11m-22 9 22 11m-22 9 22 11" />
+            <path d="m224 252 19 9m-19 9 19 9m-19 9 19 9m-19 9 19 9" />
+            <path d="m362 252 18 9m-18 10 18 9m-18 10 18 9" />
+          </g>
+
+          <!-- Выноски и сигнальные пины Felt (#f33f75 и #a7531b) -->
+          <g stroke="#a7531b" stroke-width="1.15">
+            <path d="M316 122V74h96" />
+            <path d="M188 262v-54h-68" />
+          </g>
+          <circle cx="316" cy="122" r="5" fill="#f33f75" stroke="#ffffff" stroke-width="2" />
+          <circle cx="188" cy="262" r="4.5" fill="#2f855a" stroke="#ffffff" stroke-width="2" />
+          <circle cx="384" cy="213" r="4" fill="#2674ba" stroke="#ffffff" stroke-width="2" />
+
+          <!-- Подписи координат и карточка-выноска -->
+          <g fill="#69685f" font-family="'JetBrains Mono', Consolas, monospace" font-size="9.5" letter-spacing="1.2">
+            <text x="326" y="64" fill="#a7531b" font-weight="600">ПИК РОСТА · +185%</text>
+            <text x="58" y="198" fill="#1c1b18" font-weight="500">РАННИЙ СИГНАЛ</text>
+          </g>
         </svg>
-        <span class="map-coordinate coordinate-bottom">ПУБЛИКАЦИИ → ТЕМЫ → ГОРОДА</span>
+        <div class="hero-floating-card">
+          <div class="hfc-head">
+            <span class="hfc-dot"></span>
+            <strong>ИИ в образовании</strong>
+            <span class="hfc-badge">20–26</span>
+          </div>
+          <div class="hfc-rows">
+            <div><span>2020</span><strong>1 119</strong></div>
+            <div><span>2023</span><strong>6 627</strong></div>
+            <div><span>2026</span><strong class="hfc-pink">68 097</strong></div>
+          </div>
+        </div>
+        <span class="map-coordinate coordinate-bottom">ПУБЛИКАЦИИ → ВРЕМЕННОЙ СРЕЗ → 3D-ГОРОД</span>
       </div>
     </section>
 
     <section class="atlas-facts" aria-label="Масштаб атласа">
       <div><strong>20</strong><span>направлений науки</span></div>
-      <div><strong>40</strong><span>городов для исследования</span></div>
+      <div><strong>40</strong><span>интерактивных городов</span></div>
       <div><strong id="atlas-technology-total">—</strong><span>технологических тем</span></div>
-      <p><span class="signal-dot" aria-hidden="true"></span> ДАННЫЕ OPENALEX<br><span>Ежедневный научный срез</span></p>
+      <p><span class="signal-dot" aria-hidden="true"></span> ЛОКАЛЬНЫЙ СРЕЗ OPENALEX<br><span>Динамика за 2020–2026 годы</span></p>
     </section>
 
     <section class="atlas-search" aria-label="Поиск по всем городам">
@@ -96,29 +199,73 @@
 
     <section class="catalog-section" aria-labelledby="catalog-heading">
       <div class="section-head">
-        <h2 id="catalog-heading"><span>02 / НАВИГАТОР</span> Выберите свой горизонт</h2>
+        <h2 id="catalog-heading"><span>02 / НАВИГАТОР ГОРОДОВ</span> Выберите направление науки</h2>
         <span id="catalog-status" class="section-meta">Загружаем состояние атласа…</span>
       </div>
       <div id="catalog-grid" class="catalog-grid"></div>
     </section>
-    <footer class="atlas-footer"><span>RESEARCHWORLD / ИССЛЕДУЙТЕ СВЯЗИ</span><span>Наука в масштабе города.</span></footer>
+    <footer class="atlas-footer">
+      <span>RESEARCHWORLD · КАРТОГРАФИЯ НАУКИ</span>
+      <span>20 направлений · 40 городов · OpenAlex 2020–2026</span>
+    </footer>
   </main>
 
-  <!-- Маршрут #/demo: интерактивная 3D-сцена демо-города -->
+  <!-- Маршрут #/city/... и #/demo: интерактивная 3D-сцена города -->
   <main id="demo-view" class="demo-view" hidden>
-    <div id="scene-container" class="scene-container" aria-label="Трёхмерная сцена демо-города Искусственный интеллект"></div>
+    <div id="scene-container" class="scene-container" aria-label="Трёхмерная сцена города технологий"></div>
+    <!-- Слой плавающих пинов Felt над крышами растущих 3D-зданий -->
+    <div id="floating-pins-layer" class="floating-pins-layer" aria-label="Метки быстрорастущих технологий"></div>
     <div id="city-loading" class="city-loading" role="status" hidden></div>
+
+    <!-- Кнопка возврата интерфейса (видна только когда все панели скрыты кнопкой H / «Скрыть все») -->
+    <button type="button" id="btn-restore-hud" class="restore-hud-btn" hidden title="Показать все панели (клавиша H)">
+      ☰ Показать панели
+    </button>
+
+    <!-- Плавающая правая панель инструментов 3D-сцены (внутри demo-view, не перекрывает topbar) -->
+    <div class="topbar-actions" id="scene-toolbar" role="group" aria-label="Управление исследованием" hidden>
+      <div class="toolbar-head">
+        <span class="toolbar-title">ПАНЕЛЬ</span>
+        <button type="button" class="icon-btn toolbar-collapse-btn" id="btn-collapse-toolbar" aria-expanded="true" title="Свернуть панель инструментов">−</button>
+      </div>
+      <div class="toolbar-items">
+        <button type="button" class="tool-btn" id="btn-overview" title="Вернуться к общему виду (клавиша R)">Общий вид</button>
+        <button type="button" class="tool-btn" id="btn-camera-mode" title="Переключить обзорную камеру и свободный полёт (WASD)">Камера: Обзор</button>
+        <button type="button" class="tool-btn" id="btn-night" aria-pressed="false">Ночь</button>
+        <button type="button" class="tool-btn" id="btn-toggle-pins" aria-pressed="true">Пины</button>
+        <button type="button" class="tool-btn" id="btn-toggle-leaders" aria-pressed="true">Лидеры</button>
+        <button type="button" class="tool-btn" id="btn-reduced-motion" aria-pressed="false">Уменьш. анимация</button>
+        <button type="button" class="tool-btn" id="btn-toggle-list" aria-expanded="false">Список (12)</button>
+        <button type="button" class="tool-btn" id="btn-toggle-legend" aria-expanded="false">Легенда</button>
+        <button type="button" class="tool-btn" id="btn-toggle-hud" aria-pressed="false" title="Скрыть все панели для чистого обзора города (клавиша H)">Скрыть все (H)</button>
+      </div>
+    </div>
+
+    <!-- Плавающая карточка информации о городе (Felt Inspector Card) -->
     <section id="live-city-info" class="live-city-info" hidden>
-      <div class="observation-label"><span><span class="signal-dot" aria-hidden="true"></span> ОБЪЕКТ ИССЛЕДОВАНИЯ</span><button id="btn-toggle-info" class="icon-btn" type="button" aria-expanded="true" aria-label="Свернуть сведения о городе">−</button></div>
+      <div class="observation-label">
+        <span><span class="signal-dot" aria-hidden="true"></span> ОБЪЕКТ ИССЛЕДОВАНИЯ</span>
+        <button id="btn-toggle-info" class="icon-btn" type="button" aria-expanded="true" aria-label="Свернуть сведения о городе">−</button>
+      </div>
       <p id="live-city-subtitle" class="hero-eyebrow"></p>
       <h1 id="live-city-title"></h1>
-      <div class="city-switch"><a id="city-weak-link">Слабые сигналы</a><a id="city-popular-link">Популярность</a></div>
-      <p id="live-city-caption"></p><p id="live-city-meta" class="city-meta"></p>
+      <div class="city-switch">
+        <a id="city-weak-link">Слабые сигналы</a>
+        <a id="city-popular-link">Популярность</a>
+      </div>
+      <p id="live-city-caption"></p>
+      <p id="live-city-meta" class="city-meta"></p>
       <p id="live-city-population" class="city-meta"></p>
       <p id="live-city-empty" class="empty-city" hidden></p>
     </section>
+
+    <!-- Компактный статус среза (виден когда таймлайн недоступен) -->
     <section id="observation-status" class="observation-status" hidden aria-label="Научный срез">
-      <span class="observation-indicator" aria-hidden="true"></span><div><span class="dock-label">НАУЧНЫЙ СРЕЗ</span><time id="observation-date"></time></div><span class="dock-divider" aria-hidden="true"></span><p id="observation-mode"></p><span class="dock-index">OPENALEX</span>
+      <span class="observation-indicator" aria-hidden="true"></span>
+      <div><span class="dock-label">НАУЧНЫЙ СРЕЗ</span><time id="observation-date"></time></div>
+      <span class="dock-divider" aria-hidden="true"></span>
+      <p id="observation-mode"></p>
+      <span class="dock-index">OPENALEX</span>
     </section>
 
     <!-- Fallback при отсутствии WebGL -->
@@ -127,8 +274,14 @@
       <p>Все технологии и источники доступны через список. Выберите здание в списке, чтобы открыть его карточку.</p>
     </section>
 
-    <!-- Быстрые переходы по 4 районам -->
+    <!-- Быстрые переходы по районам -->
     <div id="district-bar" class="district-bar" aria-label="Районы города"></div>
+
+    <!-- Левая панель конструктора «Мой город» (постоянный поиск + собранные технологии) -->
+    <aside id="custom-city-panel" class="side-panel left-panel custom-city-panel" hidden aria-label="Конструктор моего города"></aside>
+
+    <!-- Живой рейтинг «Лидеры года» (синхронизирован с временной шкалой) -->
+    <section id="leaderboard-panel" class="leaderboard-panel" hidden aria-label="Лидеры года"></section>
 
     <!-- Левая панель: доступный список и поиск технологий -->
     <aside id="tech-list-panel" class="side-panel left-panel" hidden aria-label="Список технологий">
@@ -155,12 +308,12 @@
         <button type="button" class="icon-btn" id="btn-close-legend" aria-label="Закрыть легенду">✕</button>
       </div>
       <ul id="live-legend" class="legend-list" hidden>
-        <li><strong>Город популярности:</strong> высота — относительный индекс объёма публикаций по теме.</li>
-        <li><strong>Город слабых сигналов:</strong> высота — индекс потенциала по росту и ускорению небольших тем. Это не вероятность.</li>
-        <li><strong>Зелёный / серый / янтарный кант:</strong> рост / стабильность / спад публикационной активности.</li>
+        <li><strong>Город популярности:</strong> высота — относительный объём публикаций на фиксированной шкале направления в выбранный год.</li>
+        <li><strong>Город слабых сигналов:</strong> высота — индекс потенциала по росту и ускорению небольших тем в выбранный год. Это не вероятность.</li>
+        <li><strong>Перемотка времени (2020–2026):</strong> здания плавно растут или меняются по годовым данным OpenAlex с выбором скорости 0.5x–10x.</li>
+        <li><strong>Зелёный / серый / терракотовый кант:</strong> рост / стабильность / спад публикационной активности в выбранный момент.</li>
+        <li><strong>Розовая рамка:</strong> выбранное здание технологии.</li>
         <li>Шкала закреплена для направления. Высоты разных направлений не сравниваются напрямую.</li>
-        <li>Темы OpenAlex — приближение к технологиям. Ширина, фасад и движение людей — оформление, не данные о зрелости или внедрении.</li>
-        <li>Текущий неполный год показан отдельно и не уменьшает рассчитанную популярность.</li>
       </ul>
       <ul id="demo-legend" class="legend-list">
         <li><strong>Высота здания</strong> — нормализованная популярность направления (ограничена участком).</li>
@@ -168,14 +321,16 @@
         <li><strong>Архитектура модели</strong> — ступень технологической зрелости.</li>
         <li><strong>Ограждение и кран</strong> — новое формирующееся направление (стройплощадка).</li>
         <li><span class="dot dot-growth"></span> <strong>Зелёная рамка участка</strong> — положительная динамика (рост).</li>
-        <li><span class="dot dot-stable"></span> <strong>Серо-синяя рамка</strong> — стабильная динамика.</li>
-        <li><span class="dot dot-decline"></span> <strong>Янтарная рамка</strong> — измеренный спад интереса.</li>
-        <li><span class="dot dot-nodata"></span> <strong>Нейтральный шаблон</strong> — нет данных (исключён из ранжирования).</li>
-        <li><strong>Машины, пешеходы, парковки</strong> — относительный интерес к технологиям, а не фактическое число людей.</li>
+        <li><span class="dot dot-stable"></span> <strong>Нейтральная рамка</strong> — стабильная динамика.</li>
+        <li><span class="dot dot-decline"></span> <strong>Терракотовая рамка</strong> — измеренный спад интереса.</li>
+        <li><span class="dot dot-nodata"></span> <strong>Серый шаблон</strong> — нет данных (исключён из ранжирования).</li>
       </ul>
     </section>
 
-    <!-- Нижняя панель демо-переключателей интереса и статуса симуляции -->
+    <!-- Плавающая панель перемотки времени (Timeline Player в стиле Felt) -->
+    <section id="timeline-dock" class="timeline-dock" hidden aria-label="Перемотка времени и скорость воспроизведения"></section>
+
+    <!-- Нижняя панель демо-переключателей интереса (только для #/demo) -->
     <section id="demo-controls" class="demo-controls" aria-label="Демонстрационные переключатели интереса"></section>
 
     <!-- Всплывающая подсказка при наведении на 3D-здание -->
@@ -183,7 +338,7 @@
 
     <!-- Краткая подсказка управления -->
     <div id="controls-hint" class="controls-hint">
-      ЛКМ — вращение · ПКМ — панорама · Колесо — зум · Клик по зданию — карточка · R — общий вид · Esc — закрыть
+      ЛКМ — вращение · ПКМ — панорама · Колесо — зум · Пробел — пуск/пауза · [ / ] — скорость · , / . — шаг года · R — общий вид
     </div>
   </main>
 

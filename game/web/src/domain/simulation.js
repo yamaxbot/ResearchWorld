@@ -30,6 +30,62 @@ function computeSegmentYaw(seg) {
   return Math.atan2(seg.endX - seg.startX, seg.endZ - seg.startZ);
 }
 
+/** Плавный поворот угла по кратчайшей дуге, чтобы машины и люди не «дёргались» на поворотах. */
+function lerpAngle(current, target, alpha) {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * alpha;
+}
+
+/**
+ * Подбирает продолжение маршрута машины без мгновенного разворота на 180° через встречную полосу.
+ */
+function pickNextCarRoute(sim, lastNodeId, prevFromId) {
+  const entries = sim.bundle.roadGraph.entryNodeIds.filter((e) => e !== lastNodeId);
+  if (entries.length === 0) return { ok: false };
+
+  // Перемешиваем кандидатов детерминированным PRNG и выбираем первый маршрут без разворота на 180°
+  const candidates = [...entries];
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(sim.rand() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+
+  let fallback = null;
+  for (const nextEnd of candidates) {
+    const route = findRoute(sim.bundle.roadGraph, lastNodeId, nextEnd, 'car');
+    if (!route.ok || route.segments.length === 0) continue;
+    if (!prevFromId || route.segments[0].toId !== prevFromId) {
+      return route;
+    }
+    if (!fallback) fallback = route;
+  }
+  return fallback || { ok: false };
+}
+
+/**
+ * Подбирает следующую точку прогулки пешехода в пределах квартала или города,
+ * чтобы люди естественно гуляли, а не ходили бесконечно туда-обратно между двумя точками.
+ */
+function pickNextPedestrianTarget(sim, currentNodeId, prevStartId) {
+  const pedNodes = sim.bundle.pedestrianGraph.nodes;
+  let pool = null;
+  if (sim.bundle.mode === 'live' && sim.bundle.pedestrianAreas?.length && sim.rand() < 0.85) {
+    const ownArea = sim.bundle.pedestrianAreas.find((a) => a.nodeIds.includes(currentNodeId));
+    if (ownArea && ownArea.nodeIds.length > 2) {
+      const idSet = new Set(ownArea.nodeIds);
+      pool = pedNodes.filter((n) => idSet.has(n.id) && n.id !== currentNodeId);
+    }
+  }
+  if (!pool || pool.length === 0) {
+    pool = pedNodes.filter((n) => n.id !== currentNodeId && (n.kind === 'sidewalk' || n.kind === 'park'));
+  }
+  const preferred = pool.filter((n) => n.id !== prevStartId);
+  const chosen = pickRandom(sim.rand, preferred.length ? preferred : pool);
+  return chosen?.id || prevStartId;
+}
+
 function findLotForTechnology(bundle, techId) {
   const tech = bundle.technologies.find((t) => t.id === techId);
   if (!tech) return null;
@@ -48,17 +104,22 @@ function buildCarAgent(sim, techId, isBackground, startParked = false) {
     const endNode = pickRandom(sim.rand, others);
     const route = findRoute(sim.bundle.roadGraph, startNode, endNode, 'car');
     if (!route.ok || route.segments.length === 0) return null;
-    const segIdx = Math.floor(sim.rand() * route.segments.length);
+
+    // При старте города (simTime === 0) распределяем машины по дорогам, чтобы город сразу жил.
+    // Во время работы (simTime > 0) новые машины въезжают строго с начала маршрута на границе города,
+    // а не материализуются посреди дороги.
+    const isInitialFill = sim.simTime === 0;
+    const segIdx = isInitialFill ? Math.floor(sim.rand() * route.segments.length) : 0;
     const seg = route.segments[segIdx];
-    const progress = sim.rand() * seg.length;
+    const progress = isInitialFill ? sim.rand() * seg.length : 0;
     if (
-      sim.bundle.mode === 'live' &&
       sim.cars.some((car) => {
         const current = car.route?.segments[car.segmentIdx];
         return current?.edgeId === seg.edgeId && Math.abs(car.segmentDist - progress) < CAR_SAFE_GAP;
       })
-    )
+    ) {
       return null;
+    }
     const t = seg.length > 0 ? progress / seg.length : 0;
 
     return {
@@ -187,9 +248,10 @@ function buildPedestrianAgent(sim, techId, isBackground) {
   const route = findRoute(sim.bundle.pedestrianGraph, startId, endId, 'pedestrian');
   if (!route.ok || route.segments.length === 0) return null;
 
-  const segIdx = Math.floor(sim.rand() * route.segments.length);
+  const isInitialFill = sim.simTime === 0;
+  const segIdx = isInitialFill ? Math.floor(sim.rand() * route.segments.length) : 0;
   const seg = route.segments[segIdx];
-  const progress = sim.rand() * seg.length;
+  const progress = isInitialFill ? sim.rand() * seg.length : 0;
   const t = seg.length > 0 ? progress / seg.length : 0;
 
   return {
@@ -403,7 +465,8 @@ function advanceAlongRoute(agent, dt, speedOverride = null) {
   const t = seg.length > 0 ? agent.segmentDist / seg.length : 0;
   agent.x = seg.startX + (seg.endX - seg.startX) * t;
   agent.z = seg.startZ + (seg.endZ - seg.startZ) * t;
-  agent.yaw = computeSegmentYaw(seg);
+  const targetYaw = computeSegmentYaw(seg);
+  agent.yaw = lerpAngle(agent.yaw, targetYaw, Math.min(1, dt * 10));
   return false;
 }
 
@@ -490,11 +553,9 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
         aliveCars.push(car);
       }
     } else if (car.state === 'driving') {
-      // Фоновая машина выбирает новую точку маршрута
-      const lastNodeId = car.route.segments[car.route.segments.length - 1].toId;
-      const entries = simulation.bundle.roadGraph.entryNodeIds.filter((e) => e !== lastNodeId);
-      const nextEnd = pickRandom(simulation.rand, entries);
-      const nextRoute = findRoute(simulation.bundle.roadGraph, lastNodeId, nextEnd, 'car');
+      // Фоновая машина продолжает движение по связному маршруту без мгновенного разворота на 180°
+      const lastSeg = car.route.segments[car.route.segments.length - 1];
+      const nextRoute = pickNextCarRoute(simulation, lastSeg.toId, lastSeg.fromId);
       if (nextRoute.ok && nextRoute.segments.length > 0) {
         car.route = nextRoute;
         car.segmentIdx = 0;
@@ -511,17 +572,19 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
     if (ped.state === 'dwelling') {
       ped.dwellRemaining -= dt;
       if (ped.dwellRemaining <= 0) {
-        // Идём обратно или к новой точке
+        // Выбираем новую естественную цель прогулки вместо бесконечного маятника между двумя точками
+        const nextEndId = ped.isBackground
+          ? pickNextPedestrianTarget(simulation, ped.endNodeId, ped.startNodeId)
+          : ped.startNodeId;
         const nextRoute = findRoute(
           simulation.bundle.pedestrianGraph,
           ped.endNodeId,
-          ped.startNodeId,
+          nextEndId,
           'pedestrian',
         );
         if (nextRoute.ok && nextRoute.segments.length > 0) {
-          const prevStart = ped.startNodeId;
           ped.startNodeId = ped.endNodeId;
-          ped.endNodeId = prevStart;
+          ped.endNodeId = nextEndId;
           ped.route = nextRoute;
           ped.segmentIdx = 0;
           ped.segmentDist = 0;
@@ -539,8 +602,20 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
     }
   }
 
-  // Восполняем уехавшие машины в рамках текущего бюджета
-  if (simulation.cars.length < (simulation.allocation?.totalCars || 0)) {
-    spawnAgents(simulation, simulation.allocation);
+  // Плавное восполнение уехавших машин через границы карты с интервалом (без вспышек спавна на каждом кадре)
+  const targetTotalCars = simulation.allocation?.totalCars || 0;
+  if (
+    simulation.cars.length < targetTotalCars &&
+    simulation.simTime - (simulation.lastRespawnAt || 0) >= 0.6
+  ) {
+    simulation.lastRespawnAt = simulation.simTime;
+    const singleCarBudget = {
+      ...simulation.allocation,
+      backgroundCars: Math.min(
+        simulation.allocation?.backgroundCars || 0,
+        simulation.cars.filter((c) => c.isBackground).length + 1,
+      ),
+    };
+    spawnAgents(simulation, singleCarBudget);
   }
 }
