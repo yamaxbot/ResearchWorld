@@ -36,14 +36,14 @@ export function attachScenePicker(domElement, camera, getSelectableRegistry, cal
   };
 
   const onPointerDown = (e) => {
-    if (e.button !== 0 || e.target !== domElement) return;
+    if (domElement.dataset.flying || e.button !== 0 || e.target !== domElement) return;
     isPointerDownOnCanvas = true;
     downX = e.clientX;
     downY = e.clientY;
   };
 
   const onPointerMove = (e) => {
-    if (e.target !== domElement) {
+    if (domElement.dataset.flying || e.target !== domElement) {
       if (lastHoverId !== null) {
         lastHoverId = null;
         domElement.style.cursor = 'grab';
@@ -60,7 +60,7 @@ export function attachScenePicker(domElement, camera, getSelectableRegistry, cal
   };
 
   const onPointerUp = (e) => {
-    if (!isPointerDownOnCanvas || e.button !== 0) return;
+    if (domElement.dataset.flying || !isPointerDownOnCanvas || e.button !== 0) return;
     isPointerDownOnCanvas = false;
     // Защита от drag: смещение > 5px считается вращением камеры, а не кликом по зданию
     const dist = Math.hypot(e.clientX - downX, e.clientY - downY);

@@ -13,6 +13,8 @@ from .metrics import VERSION, classify_topics, compute_metrics, compute_rolling_
 from .openalex import OpenAlex, OpenAlexError, eligible_work
 from .store import Store, atomic_json, now
 
+CITY_MODES = ("weak", "popular")
+
 SELECT = "id,doi,title,publication_year,publication_date,primary_topic,topics,authorships,cited_by_count,abstract_inverted_index,is_retracted,type"
 
 
@@ -265,18 +267,18 @@ def build(store, api, current_year, refresh):
     return candidates
 
 
-def make_city(store, direction, mode, release_id, coverage):
-    topics = store.get("topics:" + direction["id"], [])
-    selected = [dict(t) for t in topics if t["analytics"]["popular" if mode == "popular" else "weak"]]
+def make_city(store, direction, mode, release_id, coverage, topics, reference):
+    weak_mode = mode == "weak"
+    selected = [dict(t) for t in topics if t["analytics"]["weak"] == weak_mode]
     for t in selected:
         # Two cities have independent stable maps; a small weak-signal city does not inherit huge empty gaps.
-        t["slot"] = store.slot(direction["id"] + ":" + mode, t["openalexId"])
+        t["slot"] = store.slot("subject-v1:" + direction["id"] + ":" + mode, t["openalexId"])
         narrative = store.get("narrative:" + t["id"], {})
         t["name"] = narrative.get("name", t["originalName"])
         t["description"] = narrative.get("description", "")
         t["textStatus"] = narrative.get("status", "pending")
         t["textModel"] = narrative.get("model")
-        t["score"] = t["analytics"]["popularity" if mode == "popular" else "potential"]
+        t["score"] = t["analytics"]["potential" if mode == "weak" else "popularity"]
     selected.sort(key=lambda t: (-t["score"], t["id"]))
     return dict(
         contractVersion=1,
@@ -290,8 +292,8 @@ def make_city(store, direction, mode, release_id, coverage):
         observedAt=store.get("aggregatedAt"),
         referenceYear=store.get("referenceYear"),
         metricVersion=VERSION,
-        layoutVersion="spiral-per-mode-v1",
-        normalization=store.get("reference:" + direction["id"]),
+        layoutVersion="subject-v1",
+        normalization=reference,
         coverage=coverage.get(direction["id"], {}),
         technologies=selected,
         emptyReason=(
@@ -324,12 +326,21 @@ def publish(store):
     ):
         raise RuntimeError("Анализ всех 20 направлений ещё не завершён; предыдущий выпуск сохранён")
     release_id = "rw-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + os.urandom(3).hex()
+    from .specialization import catalog
+
+    groups, references = catalog(store)
     cities = {
-        d["id"] + "/" + mode: make_city(store, d, mode, release_id, coverage)
+        d["id"] + "/" + mode: make_city(store, d, mode, release_id, coverage,
+                                      groups[d["id"]], references[d["id"]])
         for d in DIRECTIONS
-        for mode in ("weak", "popular")
+        for mode in CITY_MODES
     }
+    from .insights import enrich
+
+    observed = enrich(store, cities)
     warnings = store.get("modelWarnings", [])
+    if observed is not None and observed < len({t["id"] for c in cities.values() for t in c["technologies"]}):
+        warnings.append(dict(stage="insights", message="Для части тем нет свежего среза OpenAlex Awards и FWCI."))
     manifest = dict(
         contractVersion=1,
         releaseId=release_id,
@@ -344,7 +355,7 @@ def publish(store):
                 name=d["name"],
                 coverage=coverage[d["id"]],
                 counts={
-                    mode: len(cities[d["id"] + "/" + mode]["technologies"]) for mode in ("weak", "popular")
+                    mode: len(cities[d["id"] + "/" + mode]["technologies"]) for mode in CITY_MODES
                 },
             )
             for d in DIRECTIONS
@@ -362,7 +373,7 @@ def publish(store):
             score=t["score"],
         )
         for d in DIRECTIONS
-        for mode in ("weak", "popular")
+        for mode in CITY_MODES
         for t in cities[d["id"] + "/" + mode]["technologies"]
     ]
     atomic_json(store.path / "releases" / release_id / "search.json", records)
@@ -394,6 +405,13 @@ def run(total=2000, data=DATA, texts=True, embeddings=True):
             collect(store, api, total, date.today().year, refresh)
             build(store, api, date.today().year, refresh)
             warnings = []
+            from .observations import collect as collect_observations
+
+            try:
+                collect_observations(store, api)
+            except (OpenAlexError, OSError, ValueError, KeyError) as exc:
+                warnings.append(dict(stage="observations", error=type(exc).__name__,
+                                     message="Сбор дополнительных метрик прерван. Сохранены базовые показатели."))
             if embeddings:
                 from .search import build_embeddings
 

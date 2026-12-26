@@ -1,15 +1,10 @@
 import { test, assertEqual, assertTrue } from './harness.js';
 import { CITY_CATALOG } from '../src/data/catalog.js';
-import { createDemoAiCityBundle, applyDemoPresetToBundle } from '../src/data/demoAiCity.js';
+import { createDemoAiCityBundle } from './fixtures/syntheticCity.js';
 
-test('catalog contains all 20 cities and only artificial-intelligence is ready', () => {
-  assertEqual(CITY_CATALOG.length, 20, 'Catalog must have 20 cities');
-  const ready = CITY_CATALOG.filter((c) => c.ready);
-  assertEqual(ready.length, 1, 'Exactly one city must be ready');
-  assertEqual(ready[0].id, 'artificial-intelligence');
-  const notReady = CITY_CATALOG.filter((c) => !c.ready);
-  assertEqual(notReady.length, 19);
-  assertTrue(notReady.every((c) => typeof c.statusLabel === 'string' && c.statusLabel.length > 0));
+test('catalog contains 20 unique directions', () => {
+  assertEqual(CITY_CATALOG.length, 20);
+  assertEqual(new Set(CITY_CATALOG.map((city) => city.id)).size, 20);
 });
 
 test('demo AI city bundle has isolated demo metadata, 4 districts, 12 technologies, 4 parking lots', () => {
@@ -48,45 +43,4 @@ test('all plots and parking lots reference valid graph nodes and non-overlapping
     const totalWeight = Object.values(lot.serviceWeights).reduce((a, b) => a + b, 0);
     assertTrue(totalWeight > 0, `Lot ${lot.id} must have positive serviceWeights`);
   }
-});
-
-test('applyDemoPresetToBundle scales measured technologies and preserves null for no_data', () => {
-  const base = createDemoAiCityBundle();
-  const high = applyDemoPresetToBundle(base, 'high', null);
-  const low = applyDemoPresetToBundle(base, 'low', null);
-
-  assertTrue(high.releaseId !== base.releaseId, 'Preset must produce new releaseId');
-
-  for (let i = 0; i < base.technologies.length; i++) {
-    const bTech = base.technologies[i];
-    const hTech = high.technologies[i];
-    const lTech = low.technologies[i];
-    if (bTech.metrics.popularity === null) {
-      assertEqual(hTech.metrics.popularity, null, 'no_data popularity must remain null on high preset');
-      assertEqual(hTech.metrics.interest, null, 'no_data interest must remain null on high preset');
-      assertEqual(lTech.metrics.popularity, null, 'no_data popularity must remain null on low preset');
-    } else {
-      assertTrue(hTech.metrics.popularity > bTech.metrics.popularity, `High preset must increase popularity for ${bTech.id}`);
-      assertTrue(lTech.metrics.popularity < bTech.metrics.popularity, `Low preset must decrease popularity for ${bTech.id}`);
-      assertEqual(hTech.metrics.maturity, bTech.metrics.maturity, 'Preset must not change maturity');
-      assertEqual(hTech.metrics.dynamics, bTech.metrics.dynamics, 'Preset must not change dynamics');
-      assertEqual(hTech.lifecycle, bTech.lifecycle, 'Preset must not change lifecycle');
-    }
-  }
-});
-
-test('single-building preset preserves other buildings state from currentBundle', () => {
-  const base = createDemoAiCityBundle();
-  const cityHigh = applyDemoPresetToBundle(base, 'high', null);
-  const targetId = 'tech-llm-core';
-  const otherId = 'tech-cv-medseg';
-  const mixed = applyDemoPresetToBundle(base, 'low', targetId, cityHigh);
-
-  const mixedTarget = mixed.technologies.find((t) => t.id === targetId);
-  const mixedOther = mixed.technologies.find((t) => t.id === otherId);
-  const highOther = cityHigh.technologies.find((t) => t.id === otherId);
-  const baseTarget = base.technologies.find((t) => t.id === targetId);
-
-  assertTrue(mixedTarget.metrics.popularity < baseTarget.metrics.popularity, 'Target building must drop on low preset');
-  assertEqual(mixedOther.metrics.popularity, highOther.metrics.popularity, 'Other buildings must retain city-wide high preset');
 });

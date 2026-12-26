@@ -43,12 +43,14 @@ def read_json(path, default=None):
 
 
 def release_folder(release_id=None):
-    latest = read_json(DATA / "latest.json", {})
-    rid = release_id or latest.get("releaseId")
-    if not rid or not re.fullmatch(r"rw-[A-Za-z0-9-]+", rid):
-        return None
-    folder = DATA / "releases" / rid
-    return folder if (folder / "manifest.json").exists() else None
+    for base in (DATA, ROOT / "sample-data"):
+        rid = release_id or read_json(base / "latest.json", {}).get("releaseId")
+        if not rid or not re.fullmatch(r"rw-[A-Za-z0-9-]+", rid):
+            continue
+        folder = base / "releases" / rid
+        if (folder / "manifest.json").is_file():
+            return folder
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -71,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.handle_get()
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             pass
         except Exception as exc:
             print("HTTP ERROR", type(exc).__name__, flush=True)
@@ -106,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
         folder = release_folder(query.get("release_id", [None])[0])
         if path.startswith("/api/cities/"):
             parts = path.split("/")
-            if len(parts) != 5 or parts[3] not in BY_ID or parts[4] not in {"weak", "popular"}:
+            if len(parts) != 5 or parts[3] not in BY_ID or parts[4] not in {"all", "weak", "popular"}:
                 self.respond(dict(error="Город не найден"), 404)
                 return
             if not folder:
@@ -115,6 +117,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             value = read_json(folder / parts[3] / (parts[4] + ".json"))
+            if value is None:
+                self.respond(dict(error="Этот режим недоступен в выбранном выпуске"), 404)
+                return
             self.respond(value, cache="release_id" in query)
             return
         if path == "/api/search":
@@ -129,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
                 or direction
                 and direction not in BY_ID
                 or mode
-                and mode not in {"weak", "popular"}
+                and mode not in {"all", "weak", "popular"}
             ):
                 self.respond(dict(error="Недопустимые параметры поиска"), 400)
                 return

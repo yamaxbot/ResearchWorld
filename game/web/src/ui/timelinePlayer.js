@@ -389,6 +389,7 @@ export function createTimelinePlayer(containerEl, callbacks = {}) {
   }
 
   function onKeyDown(e) {
+    if (document.body.dataset.flight) return;
     if (!active || containerEl.hidden) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName) && e.target !== rangeInput) return;
 

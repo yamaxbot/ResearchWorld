@@ -1,8 +1,44 @@
+import { gardenIndex } from '../src/scene/gardens.js';
+import { STOP_CENTER } from '../src/domain/signals.js';
 import { test, assertTrue, assertEqual } from './harness.js';
 import { createLiveCityBundle, slotPosition } from '../src/data/liveCity.js';
 import { buildLiveActivityAllocation } from '../src/domain/activity.js';
 import { createSimulation, updateTraffic } from '../src/domain/simulation.js';
 import { createNatureBeltPlan } from '../src/data/natureBelt.js';
+import { buildLayerProfiles } from '../src/scene/layerProfiles.js';
+
+test('Слои учитывают ноль, пропуск, валюту и режим слабых сигналов', () => {
+  const technologies = [null, 0, 5, 10, 1].map((value, i) => ({
+    id: String(i),
+    metrics: { popularity: 0.15 },
+    analytics: { popularity: 60, potential: 15 },
+    insights: { metrics: { funding: { unit: i === 4 ? 'EUR' : 'USD', value } } },
+  }));
+  const bundle = { technologies, mode: 'live' };
+  const profiles = buildLayerProfiles(bundle, 'funding');
+  assertEqual(profiles.get('0').height, null);
+  assertEqual(profiles.get('1').height, 0);
+  assertTrue(profiles.get('2').height < profiles.get('3').height);
+  assertEqual(profiles.get('3').height, 1);
+  assertEqual(profiles.get('4').height, 1);
+  assertEqual(buildLayerProfiles(bundle, 'popularity').get('2').height, 0.6);
+  assertEqual(buildLayerProfiles(bundle, 'potential').get('2').height, 0.15);
+  assertEqual(buildLayerProfiles({ ...bundle, timeline: {year: 2023, maxYear: 2026} }, 'funding').size, 0);
+});
+
+test('Рост управляет краном, страны остаются только в карточке', () => {
+  const tech = {
+    id: 'A', metrics: {}, analytics: { windows: [{count: 15}, {count: 10}] },
+    insights: { countries: [{name:'US', count: 3}, {name:'CN', count: 3}], activity: [{days: 90, count: 1}] },
+  };
+  const profile = () => buildLayerProfiles({ mode: 'live', technologies: [tech] }, 'popularity').get('A');
+  assertEqual(profile().crane, true);
+  assertEqual(profile().leader, undefined);
+  tech.analytics.windows[0].count = 9;
+  tech.insights.countries[1].count = 2;
+  assertEqual(profile().crane, false);
+  assertEqual(profile().leader, undefined);
+});
 
 const topic = (slot) => ({
   id: `T${slot}`,
@@ -179,4 +215,72 @@ test('nature is deterministic and expands with the city instead of appearing ins
   const plan = createNatureBeltPlan(large, 'energy');
   assertTrue(plan.outerBounds.maxX > 1000);
   assertTrue(plan.stream.points.every((p) => p.z > 500));
+});
+
+test('Every 3x3 group has nine stable courtyard designs, including negative coordinates', () => {
+  const ids = new Set();
+  for (let column=-2; column<1; column++) {
+    for (let row=-1; row<2; row++) ids.add(gardenIndex({column,row}, 'robotics'));
+  }
+  assertEqual(ids.size,9);
+  assertTrue([...ids].every(i => i>=0 && i<9));
+});
+
+test('Live traffic queues, restarts and never enters a busy junction', () => {
+  const bundle = createLiveCityBundle({
+    directionId:'energy',mode:'popular',technologies:Array.from({length:10},(_,i)=>topic(i)),
+  });
+  const sim = createSimulation(bundle,{backgroundCars:80,backgroundPedestrians:0,byTechnology:{},totalCars:80});
+  const stopped = new Set(), resumed = new Set();
+  let entries = 0;
+  for (let frame=0; frame<1600; frame++) {
+    const before = sim.cars.map(c=>c.segmentDist);
+    updateTraffic(sim,.05);
+    const busy = new Set();
+    sim.cars.forEach((car,i)=>{
+      const seg = car.route.segments[car.segmentIdx];
+      const limit = seg.length - STOP_CENTER;
+      if (Math.abs(car.segmentDist-limit)<.01 && car.speed<.01) stopped.add(car.id);
+      if (car.segmentDist>limit && before[i]<=limit) {
+        entries++;
+        if (stopped.has(car.id)) resumed.add(car.id);
+      }
+      const key = car.segmentDist>limit ? seg.toId : car.segmentDist<9 ? seg.fromId : null;
+      if (key) {
+        assertTrue(!busy.has(key),'Two cars within a controlled intersection');
+        busy.add(key);
+      }
+    });
+  }
+  assertTrue(resumed.size>10 && entries>40);
+});
+
+test('Queues leave room for the whole car on exit during a long rush hour', () => {
+  const bundle = createLiveCityBundle({
+    directionId: 'energy', mode: 'popular', technologies: Array.from({length:10},(_,i)=>topic(i)),
+  });
+  const sim = createSimulation(bundle, {backgroundCars:88,backgroundPedestrians:0,byTechnology:{},totalCars:88});
+  for (let minute=0; minute<20; minute++) {
+    let entered = 0;
+    for (let step=0; step<1200; step++) {
+      updateTraffic(sim,.05);
+      if (sim.cars.some(c => c.segmentDist < 9 && c.speed > 0)) entered++;
+    }
+    assertTrue(entered > 0, 'Blocked for an entire minute');
+  }
+});
+
+test('Building families vary with the direction and remain stable on reordering', () => {
+  const technologies = Array.from({length: 12}, (_,i)=>topic(i));
+  const models = (directionId, rows) => createLiveCityBundle({
+    directionId, technologies: rows, mode:'popular',
+  }).assetManifest.byTechnology;
+  const a = models('energy',technologies);
+  const b = models('energy',[...technologies].reverse());
+  const c = models('robotics',technologies);
+  assertTrue(new Set(Object.values(a).map(f=>f.tiers[2])).size === 12);
+  for (const {id} of technologies) {
+    assertEqual(JSON.stringify(a[id]),JSON.stringify(b[id]));
+    assertTrue(JSON.stringify(a[id]) !== JSON.stringify(c[id]));
+  }
 });

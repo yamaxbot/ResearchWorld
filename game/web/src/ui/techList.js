@@ -1,8 +1,11 @@
+import { layerLabel } from './layers.js';
 /**
  * Доступный список и поиск технологий (работает с клавиатуры и в fallback-режиме без WebGL).
  */
 export function createTechListController(elements, callbacks) {
   const { searchInput, districtSelect, listContainer } = elements;
+  const signals = document.getElementById('signal-filter');
+  signals?.addEventListener('change', render);
   let bundle = null;
   let selectedId = null;
 
@@ -28,6 +31,8 @@ export function createTechListController(elements, callbacks) {
 
     listContainer.innerHTML = '';
     const filtered = bundle.technologies.filter((t) => {
+      if (signals?.value && !signals.hidden && !t.insights?.signals?.some(s =>
+        signals.value === '*' || signals.value === s.title)) return false;
       if (districtFilter !== 'all' && t.districtId !== districtFilter) return false;
       if (!query) return true;
       const dName = (districtById.get(t.districtId)?.name || '').toLowerCase();
@@ -70,12 +75,23 @@ export function createTechListController(elements, callbacks) {
             ? 'Стройка'
             : `${Math.round(tech.metrics.popularity * 100)} / 100`;
 
+      const value = layerLabel(tech, bundle);
+      if (value) {
+        badge.title = value;
+        const metric = tech.insights?.metrics?.[document.documentElement.dataset.rwLayer];
+        badge.textContent = metric?.value >= 10000
+          ? metric.value.toLocaleString('ru-RU', { notation: 'compact', maximumFractionDigits: 1 }) + ' ' + metric.unit
+          : value.slice(value.lastIndexOf(' · ') + 3);
+      }
       row1.append(title, badge);
 
       const sub = document.createElement('div');
       sub.className = 'tech-list-sub';
       sub.textContent = district?.name || tech.districtId;
 
+      if (signals && !signals.hidden && tech.insights?.signals?.length) {
+        sub.textContent += ' · ' + tech.insights.signals.map(s => s.title).join(' · ');
+      }
       btn.append(row1, sub);
       btn.addEventListener('click', () => callbacks.onSelect?.(tech.id));
       listContainer.appendChild(btn);

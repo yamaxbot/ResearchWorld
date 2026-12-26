@@ -26,7 +26,7 @@ export function renderCatalogView(containerEl, cities) {
     const badge = document.createElement('span');
     badge.className = city.liveReady ? 'status-badge ready' : 'status-badge wip';
     badge.textContent = city.liveReady
-      ? `${city.counts.weak + city.counts.popular} зданий`
+      ? `${city.counts.all ?? (city.counts.weak + city.counts.popular)} зданий`
       : 'Подготовка данных';
 
     head.append(title, badge);
@@ -40,13 +40,13 @@ export function renderCatalogView(containerEl, cities) {
     actions.className = 'city-actions';
     for (const [mode, label] of [
       ['weak', 'Слабые сигналы'],
-      ['popular', 'Научная популярность'],
+      ['popular', 'По популярности'],
     ]) {
       const link = document.createElement('a');
       link.href = `#/city/${city.id}/${mode}`;
       link.className = `city-mode-link ${mode}`;
       const name = document.createElement('span');
-      name.textContent = label;
+      name.textContent = city.liveReady && !city.counts[mode] ? label + ' · нет тем' : label;
       const count = document.createElement('strong');
       count.textContent = city.liveReady ? city.counts[mode] : '—';
       link.append(name, count);

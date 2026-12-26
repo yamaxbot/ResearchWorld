@@ -6,3 +6,9 @@ __pycache__/
 *.pyc
 *.log
 .superpowers/
+/.venv/
+/data.zip
+/ResearchWorld_Отборочный_отчёт_*.docx
+/.~lock.*#
+/~$*.docx
+/ResearchWorld_Отборочный_отчёт_*.pdf

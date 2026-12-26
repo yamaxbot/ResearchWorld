@@ -88,7 +88,7 @@ button, input, select, a {
   font-weight: 800;
 }
 
-.demo-pill {
+.data-pill {
   font-size: 11px;
   font-weight: 600;
   color: #fde68a;
@@ -270,8 +270,8 @@ button, input, select, a {
   flex: 1;
 }
 
-/* --- 3D-сцена демо-города (#/demo) --- */
-.demo-view {
+/* --- 3D-сцена города --- */
+.city-view {
   position: fixed;
   top: var(--topbar-h);
   left: 0;
@@ -535,49 +535,6 @@ button, input, select, a {
   gap: 6px;
 }
 
-/* Нижняя панель демо-переключателей */
-.demo-controls {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  background: var(--surface);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  z-index: 20;
-  max-width: calc(100vw - 24px);
-}
-
-.demo-controls-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.demo-controls-label {
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.demo-stats {
-  font-size: 11px;
-  color: var(--muted);
-  border-left: 1px solid var(--border);
-  padding-left: 10px;
-}
-
-.demo-note {
-  font-size: 11px;
-  color: #fde68a;
-}
-
 /* Легенда */
 .legend-panel {
   position: absolute;
@@ -699,5 +656,5 @@ button, input, select, a {
 .card-note {font-size:11px!important;color:#8da3b7!important;line-height:1.6;margin-top:10px;}.evidence-link {display:block;padding:10px 0;color:#8dd3f2;font-size:12px;text-decoration:none;line-height:1.5;border-bottom:1px solid #8da3b720;}.evidence-link:hover {text-decoration:underline;}
 body:has(#live-city-info:not([hidden])) .left-panel {top:290px;bottom:40px;}
 body:has(#live-city-info:not([hidden])) .district-bar {top:auto;bottom:48px;left:50%;max-width:calc(100% - 100px);}
-@media(max-width:1050px){.hero-map{display:none}.topbar{flex-wrap:wrap;height:auto;min-height:56px}.topbar-actions{overflow-x:auto;max-width:100%;}.topbar:has(#scene-toolbar:not([hidden])){padding-bottom:8px}.live-city-info{top:65px}.demo-pill{display:none}}
+@media(max-width:1050px){.hero-map{display:none}.topbar{flex-wrap:wrap;height:auto;min-height:56px}.topbar-actions{overflow-x:auto;max-width:100%;}.topbar:has(#scene-toolbar:not([hidden])){padding-bottom:8px}.live-city-info{top:65px}.data-pill{display:none}}
 @media(max-width:650px){.live-city-info{left:10px;width:calc(100% - 20px);padding:12px 15px;top:65px}.live-city-info h1{font-size:18px;margin-bottom:10px}.live-city-info .city-meta{font-size:9px}.live-city-info>p{font-size:11px}body:has(#live-city-info:not([hidden])) .left-panel{top:300px;left:10px;width:calc(100% - 20px)}.city-switch a{font-size:11px}.section-head{align-items:flex-start!important;flex-direction:column!important;gap:10px!important}.topbar-nav{gap:4px}.topbar-nav a{padding:7px;font-size:11px}.brand-text{display:none}.atlas-search{margin-bottom:28px}.hero-actions{flex-wrap:wrap}}

@@ -49,15 +49,15 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="brand-text">Research<span>World</span><small>АТЛАС НАУЧНЫХ ТЕХНОЛОГИЙ</small></span>
       </a>
-      <span id="data-pill" class="demo-pill">
-        20 НАПРАВЛЕНИЙ · 40 ГОРОДОВ
+      <span id="data-pill" class="data-pill">
+        20 НАПРАВЛЕНИЙ · 2 РЕЖИМА
       </span>
     </div>
 
     <nav class="topbar-nav" aria-label="Основная навигация">
+      <button type="button" class="nav-btn primary" id="start-flight" aria-pressed="false">✈ Полёт</button>
       <a href="#/" class="nav-btn" id="btn-nav-catalog">Направления <span aria-hidden="true">↗</span></a>
       <a href="#/my-city" class="nav-btn custom-city-btn" id="btn-nav-custom">✦ Мой город <span id="custom-city-count" class="nav-count-badge">0</span></a>
-      <a href="#/demo" class="nav-btn" id="btn-nav-demo">Демо-экспедиция</a>
       <a href="#/city/artificial-intelligence/popular" class="nav-btn primary topbar-cta" id="btn-nav-start">Открыть атлас</a>
     </nav>
   </header>
@@ -186,7 +186,7 @@
 
     <section class="atlas-facts" aria-label="Масштаб атласа">
       <div><strong>20</strong><span>направлений науки</span></div>
-      <div><strong>40</strong><span>интерактивных городов</span></div>
+      <div><strong>2</strong><span>режима карты</span></div>
       <div><strong id="atlas-technology-total">—</strong><span>технологических тем</span></div>
       <p><span class="signal-dot" aria-hidden="true"></span> ЛОКАЛЬНЫЙ СРЕЗ OPENALEX<br><span>Динамика за 2020–2026 годы</span></p>
     </section>
@@ -206,12 +206,12 @@
     </section>
     <footer class="atlas-footer">
       <span>RESEARCHWORLD · КАРТОГРАФИЯ НАУКИ</span>
-      <span>20 направлений · 40 городов · OpenAlex 2020–2026</span>
+      <span>20 направлений · 2 режима карты · OpenAlex 2020–2026</span>
     </footer>
   </main>
 
-  <!-- Маршрут #/city/... и #/demo: интерактивная 3D-сцена города -->
-  <main id="demo-view" class="demo-view" hidden>
+  <!-- Маршрут #/city/... и #/my-city: интерактивная 3D-сцена города -->
+  <main id="city-view" class="city-view" hidden>
     <div id="scene-container" class="scene-container" aria-label="Трёхмерная сцена города технологий"></div>
     <!-- Слой плавающих пинов Felt над крышами растущих 3D-зданий -->
     <div id="floating-pins-layer" class="floating-pins-layer" aria-label="Метки быстрорастущих технологий"></div>
@@ -222,15 +222,19 @@
       ☰ Показать панели
     </button>
 
-    <!-- Плавающая правая панель инструментов 3D-сцены (внутри demo-view, не перекрывает topbar) -->
+    <!-- Плавающая правая панель инструментов 3D-сцены (внутри city-view, не перекрывает topbar) -->
     <div class="topbar-actions" id="scene-toolbar" role="group" aria-label="Управление исследованием" hidden>
       <div class="toolbar-head">
         <span class="toolbar-title">ПАНЕЛЬ</span>
         <button type="button" class="icon-btn toolbar-collapse-btn" id="btn-collapse-toolbar" aria-expanded="true" title="Свернуть панель инструментов">−</button>
       </div>
       <div class="toolbar-items">
+        <label id="rw-layer-control" hidden>Слой карты
+          <select id="rw-layer" aria-label="Слой карты"></select>
+          <span id="rw-coverage" aria-live="polite"></span>
+        </label>
         <button type="button" class="tool-btn" id="btn-overview" title="Вернуться к общему виду (клавиша R)">Общий вид</button>
-        <button type="button" class="tool-btn" id="btn-camera-mode" title="Переключить обзорную камеру и свободный полёт (WASD)">Камера: Обзор</button>
+        <button type="button" class="tool-btn" id="btn-camera-mode" title="Свободный полёт от первого лица (F)" aria-keyshortcuts="F">Летать (F)</button>
         <button type="button" class="tool-btn" id="btn-night" aria-pressed="false">Ночь</button>
         <button type="button" class="tool-btn" id="btn-toggle-pins" aria-pressed="true">Пины</button>
         <button type="button" class="tool-btn" id="btn-toggle-leaders" aria-pressed="true">Лидеры</button>
@@ -251,7 +255,7 @@
       <h1 id="live-city-title"></h1>
       <div class="city-switch">
         <a id="city-weak-link">Слабые сигналы</a>
-        <a id="city-popular-link">Популярность</a>
+        <a id="city-popular-link">По популярности</a>
       </div>
       <p id="live-city-caption"></p>
       <p id="live-city-meta" class="city-meta"></p>
@@ -291,6 +295,7 @@
       </div>
       <div class="list-filters">
         <input type="search" id="tech-search" placeholder="Поиск технологии или района..." autocomplete="off" />
+        <select id="signal-filter" aria-label="Поиск гипотез" hidden></select>
         <select id="district-filter" aria-label="Фильтр по району">
           <option value="all">Все районы</option>
         </select>
@@ -307,38 +312,33 @@
         <h2>Легенда визуализации</h2>
         <button type="button" class="icon-btn" id="btn-close-legend" aria-label="Закрыть легенду">✕</button>
       </div>
-      <ul id="live-legend" class="legend-list" hidden>
-        <li><strong>Город популярности:</strong> высота — относительный объём публикаций на фиксированной шкале направления в выбранный год.</li>
-        <li><strong>Город слабых сигналов:</strong> высота — индекс потенциала по росту и ускорению небольших тем в выбранный год. Это не вероятность.</li>
-        <li><strong>Перемотка времени (2020–2026):</strong> здания плавно растут или меняются по годовым данным OpenAlex с выбором скорости 0.5x–10x.</li>
-        <li><strong>Зелёный / серый / терракотовый кант:</strong> рост / стабильность / спад публикационной активности в выбранный момент.</li>
-        <li><strong>Розовая рамка:</strong> выбранное здание технологии.</li>
-        <li>Шкала закреплена для направления. Высоты разных направлений не сравниваются напрямую.</li>
-      </ul>
-      <ul id="demo-legend" class="legend-list">
-        <li><strong>Высота здания</strong> — нормализованная популярность направления (ограничена участком).</li>
-        <li><strong>Ширина основания</strong> — степень распространения и применения.</li>
-        <li><strong>Архитектура модели</strong> — ступень технологической зрелости.</li>
-        <li><strong>Ограждение и кран</strong> — новое формирующееся направление (стройплощадка).</li>
-        <li><span class="dot dot-growth"></span> <strong>Зелёная рамка участка</strong> — положительная динамика (рост).</li>
-        <li><span class="dot dot-stable"></span> <strong>Нейтральная рамка</strong> — стабильная динамика.</li>
-        <li><span class="dot dot-decline"></span> <strong>Терракотовая рамка</strong> — измеренный спад интереса.</li>
-        <li><span class="dot dot-nodata"></span> <strong>Серый шаблон</strong> — нет данных (исключён из ранжирования).</li>
+      <ul class="legend-list">
+        <li><strong>Высота</strong> показывает выбранный показатель. Для дополнительных слоёв шкала относительная, в пределах города, единицы и периода. Серый цвет означает отсутствие данных.</li>
+        <li>Чем больше сумма грантов, тем свежее выглядит <strong>фасад</strong>. Яркость окон отражает число работ за 90 дней.</li>
+        <li><strong>Кран</strong> означает рост числа работ за год от 50%. Страны-лидеры указаны в карточке.</li>
+        <li>Число авторов указано в карточке. Машины на парковке отражают участие компаний в выборке. Уличное движение декоративное.</li>
+        <li>Выберите здание, чтобы увидеть связи по общим публикациям. Розовая рамка отмечает выбор.</li>
+        <li>В прошлом высота показывает годовую оценку режима города. Современные данные скрыты.</li>
       </ul>
     </section>
 
     <!-- Плавающая панель перемотки времени (Timeline Player в стиле Felt) -->
     <section id="timeline-dock" class="timeline-dock" hidden aria-label="Перемотка времени и скорость воспроизведения"></section>
 
-    <!-- Нижняя панель демо-переключателей интереса (только для #/demo) -->
-    <section id="demo-controls" class="demo-controls" aria-label="Демонстрационные переключатели интереса"></section>
-
     <!-- Всплывающая подсказка при наведении на 3D-здание -->
     <div id="hover-tooltip" class="hover-tooltip" hidden role="status"></div>
 
+    <div id="flight-guide" hidden>
+      <button type="button" id="flight-exit" hidden>Завершить полёт</button>
+      <span class="flight-reticle" aria-hidden="true"></span>
+      <div class="flight-keys">
+        <b>Полёт</b> <span id="flight-look"></span> · WASD — движение · Пробел / Q — вверх / вниз
+        <br>Shift — ускорение · Колесо — скорость · F или Esc — выход
+      </div>
+    </div>
     <!-- Краткая подсказка управления -->
     <div id="controls-hint" class="controls-hint">
-      ЛКМ — вращение · ПКМ — панорама · Колесо — зум · Пробел — пуск/пауза · [ / ] — скорость · , / . — шаг года · R — общий вид
+      F — полёт · ЛКМ — вращение · ПКМ — панорама · Колесо — зум · Пробел — пуск/пауза · [ / ] — скорость · , / . — шаг года · R — общий вид
     </div>
   </main>
 
