@@ -4,6 +4,7 @@
  * из game/docs/functions.md §5.
  */
 
+import { STOP_CENTER, occupiedJunctions, permittedSpeed, roundTurn } from './signals.js';
 import { findRoute } from './routing.js';
 import { createParkingState, reserveParkingSlot, releaseParkingSlot } from './parking.js';
 
@@ -111,7 +112,9 @@ function buildCarAgent(sim, techId, isBackground, startParked = false) {
     const isInitialFill = sim.simTime === 0;
     const segIdx = isInitialFill ? Math.floor(sim.rand() * route.segments.length) : 0;
     const seg = route.segments[segIdx];
-    const progress = isInitialFill ? sim.rand() * seg.length : 0;
+    const progress = sim.bundle.mode === 'live'
+      ? 15 + (isInitialFill ? sim.rand() * (seg.length - 32) : 0)
+      : isInitialFill ? sim.rand() * seg.length : 0;
     if (
       sim.cars.some((car) => {
         const current = car.route?.segments[car.segmentIdx];
@@ -268,6 +271,7 @@ function buildPedestrianAgent(sim, techId, isBackground) {
     z: seg.startZ + (seg.endZ - seg.startZ) * t,
     yaw: computeSegmentYaw(seg),
     speed: 1.35 + sim.rand() * 0.45,
+    walkingLane: sim.bundle.mode === 'live' ? .35 + sim.rand() * .43 : 0,
     walkPhase: sim.rand() * Math.PI * 2,
     dwellRemaining: 0,
     startNodeId: startId,
@@ -465,6 +469,12 @@ function advanceAlongRoute(agent, dt, speedOverride = null) {
   const t = seg.length > 0 ? agent.segmentDist / seg.length : 0;
   agent.x = seg.startX + (seg.endX - seg.startX) * t;
   agent.z = seg.startZ + (seg.endZ - seg.startZ) * t;
+  if (agent.walkingLane && seg.length > 0) {
+    // Stay to the right, tapering to the shared node at each turn.
+    const offset = agent.walkingLane * Math.min(1, agent.segmentDist/2, (seg.length-agent.segmentDist)/2);
+    agent.x -= (seg.endZ-seg.startZ) * offset / seg.length;
+    agent.z += (seg.endX-seg.startX) * offset / seg.length;
+  }
   const targetYaw = computeSegmentYaw(seg);
   agent.yaw = lerpAngle(agent.yaw, targetYaw, Math.min(1, dt * 10));
   return false;
@@ -490,6 +500,7 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
     }
   }
 
+  const occupied = simulation.bundle.mode === 'live' ? occupiedJunctions(simulation.cars) : null;
   const aliveCars = [];
   for (const car of simulation.cars) {
     if (car.state === 'parked') {
@@ -523,7 +534,28 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
     // Проверка дистанции до впереди идущей машины на том же сегменте
     const curSeg = car.route?.segments?.[car.segmentIdx];
     let effSpeed = curSeg ? curSeg.speedLimit * 0.85 : car.speed;
-    if (curSeg) {
+    if (curSeg && occupied && car.state === 'driving') {
+      if (car.segmentIdx === car.route.segments.length - 1 && !car.continuation) {
+        car.continuation = pickNextCarRoute(simulation, curSeg.toId, curSeg.fromId);
+      }
+      // When queues spill back, divert before the stop line instead of filling
+      // a cycle of blocked exits. Only ambient cars have no fixed destination.
+      if (car.segmentDist >= curSeg.length - 27 && car.segmentDist <= curSeg.length - STOP_CENTER) {
+        const exit = car.route.segments[car.segmentIdx+1] || car.continuation?.segments[0];
+        const load = edgeId => carsByEdge.get(edgeId)?.length || 0;
+        if (exit && load(exit.edgeId) >= 10) {
+          const graph = simulation.bundle.roadGraph;
+          const options = graph.edges.filter(e => e.from===curSeg.toId && e.to!==curSeg.fromId);
+          const cost = e => load(e.from+'->'+e.to);
+          options.sort((a,b)=>cost(a)-cost(b));
+          if (options.length && cost(options[0])+2 < load(exit.edgeId)) {
+            car.route.segments.length = car.segmentIdx+1;
+            car.continuation = findRoute(graph,curSeg.toId,options[0].to,'car');
+          }
+        }
+      }
+      effSpeed = permittedSpeed(car, curSeg, effSpeed, dt, occupied, carsByEdge);
+    } else if (curSeg) {
       const peers = carsByEdge.get(curSeg.edgeId) || [];
       for (const other of peers) {
         if (other.id === car.id) continue;
@@ -537,6 +569,7 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
 
     const arrived = advanceAlongRoute(car, dt, effSpeed);
     if (!arrived) {
+      if (occupied && car.state === 'driving') roundTurn(car);
       aliveCars.push(car);
       continue;
     }
@@ -555,11 +588,14 @@ export function updateTraffic(simulation, rawDeltaSeconds) {
     } else if (car.state === 'driving') {
       // Фоновая машина продолжает движение по связному маршруту без мгновенного разворота на 180°
       const lastSeg = car.route.segments[car.route.segments.length - 1];
-      const nextRoute = pickNextCarRoute(simulation, lastSeg.toId, lastSeg.fromId);
+      const nextRoute = car.continuation || pickNextCarRoute(simulation, lastSeg.toId, lastSeg.fromId);
+      car.previousEdge = lastSeg;
+      car.continuation = null;
       if (nextRoute.ok && nextRoute.segments.length > 0) {
         car.route = nextRoute;
         car.segmentIdx = 0;
         car.segmentDist = 0;
+        if (occupied) roundTurn(car);
         aliveCars.push(car);
       }
     }

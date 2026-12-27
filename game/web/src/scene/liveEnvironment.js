@@ -1,3 +1,7 @@
+import { scenery } from './scenery.js';
+import { streets } from './streets.js';
+import { plantCourtyard } from './gardens.js';
+import { farms } from './farms.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildNatureBelt } from './natureBelt.js';
@@ -5,6 +9,10 @@ import { buildNatureBelt } from './natureBelt.js';
 /** Large residential blocks: streets outside, gardens and pedestrian courtyards inside. */
 export function buildLiveEnvironment(bundle) {
   const group = new THREE.Group();
+  const kit = scenery(group);
+  const lighting = streets(bundle,group,kit);
+  const runFarms = farms(group,bundle.natureBelt,kit);
+  runFarms(0);
   const nature = buildNatureBelt(bundle.natureBelt);
   group.add(nature.group);
   const material = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.93 });
@@ -14,14 +22,7 @@ export function buildLiveEnvironment(bundle) {
   const road = material(0x414951),
     marking = material(0xe7e2ca),
     path = material(0xdacdb5);
-  const wood = material(0x946d4d),
-    metal = material(0x414b51),
-    bark = material(0x77604b);
-  const glow = new THREE.MeshStandardMaterial({
-    color: 0xffe6af,
-    emissive: 0xffd692,
-    emissiveIntensity: 0.2,
-  });
+  const bark = material(0x77604b);
   const batches = new Map(),
     transform = new THREE.Object3D();
   function box(w, h, d, x, y, z, mat, yaw = 0) {
@@ -42,18 +43,10 @@ export function buildLiveEnvironment(bundle) {
     const { x, z } = block.center;
     box(142, 0.18, 142, x, 0.06, z, pavement);
     box(121, 0.08, 121, x, 0.17, z, lawn);
-    box(48, 0.07, 48, x, 0.21, z, pavement);
-    for (const sx of [-1, 1])
-      for (const sz of [-1, 1]) {
-        // Seating stays beside the walking routes, rather than across their centre.
-        const bx = x + sx * 14,
-          bz = z + sz * 6;
-        box(3.2, 0.18, 0.9, bx, 0.85, bz, wood);
-        box(3.2, 0.7, 0.15, bx, 1.2, bz + sz * 0.5, wood);
-        for (const dx of [-1.15, 1.15]) box(0.15, 0.65, 0.75, bx + dx, 0.5, bz, metal);
-        treePositions.push({ x: x + sx * 10, z: z + sz * 17, scale: 0.85 });
+    plantCourtyard(kit, block, bundle.directionId || bundle.cityId);
+    for (const sx of [-1,1])
+      for (const sz of [-1,1])
         treePositions.push({ x: x + sx * 60, z: z + sz * 60, scale: 1.15 });
-      }
     for (const side of [-1, 1])
       for (const offset of [-40, 0, 40]) {
         treePositions.push({ x: x + side * 60, z: z + offset, scale: 1.0 });
@@ -70,15 +63,22 @@ export function buildLiveEnvironment(bundle) {
         for (const shift of [-6, 6])
           treePositions.push({ x: x + dx + shift, z: z + dz + shift / 2, scale: 1.1 });
       }
-    for (const offset of [-45, 45])
-      for (const side of [-1, 1]) {
-        const lx = x + side * 69,
-          lz = z + offset;
-        box(0.18, 6.8, 0.18, lx, 3.55, lz, metal);
-        box(1.25, 0.18, 0.6, lx - side * 0.45, 7, lz, metal);
-        box(0.85, 0.12, 0.44, lx - side * 0.45, 6.85, lz, glow);
-      }
   }
+  // Frame the pedestrian entrance, leaving a clear path down the middle.
+  for (const plot of bundle.plots) {
+    kit.at(plot.position.x, plot.position.z, plot.yaw);
+    for (const sign of [-1,1]) {
+      const x = sign*6.9;
+      kit.box(0xc9bca1,x,.39,14.9,8,.4,2.1);
+      kit.box(0x5c4832,x,.62,14.9,7.58,.1,1.66);
+      for (let k=-2;k<=2;k++) {
+        const cx = x + k*1.41;
+        kit.add('leaf',k%2 ? 0x528552 : 0x3e7145,cx,1.04,14.9,1.75,1.35,1.6);
+        kit.add('leaf',plot.slot%2 ? 0xffc963 : 0xf29a92,cx,1.64,14.9,.65,.38,.65);
+      }
+    }
+  }
+  kit.finish();
   const roadNodes = new Map(bundle.roadGraph.nodes.map((n) => [n.id, n]));
   const paintedRoads = new Set();
   for (const edge of bundle.roadGraph.edges) {
@@ -108,7 +108,13 @@ export function buildLiveEnvironment(bundle) {
     const a = pedNodes.get(edge.from),
       d = pedNodes.get(edge.to);
     // Cross-street connections use the road's zebra marking, not a raised path over asphalt.
-    if (bundle.crosswalks.some((w) => Math.hypot(w.x - (a.x + d.x) / 2, w.z - (a.z + d.z) / 2) < 1)) continue;
+    if (bundle.crosswalks.some((w) => Math.hypot(w.x - (a.x + d.x) / 2, w.z - (a.z + d.z) / 2) < 1)) {
+      for (const [start,end] of [[a,d],[d,a]]) {
+        box(3.2,.045,8,start.x+(end.x-start.x)/7,.23,start.z+(end.z-start.z)/7,
+          path,Math.atan2(end.x-start.x,end.z-start.z));
+      }
+      continue;
+    }
     box(
       2.6,
       0.045,
@@ -163,13 +169,17 @@ export function buildLiveEnvironment(bundle) {
   group.add(crowns, trunks);
   return {
     group,
+    update(time) {
+      runFarms(time);
+    },
     setNightMode(night) {
       nature.setNightMode(night);
       ground.color.setHex(night ? 0x263e34 : 0x91aa89);
       lawn.color.setHex(night ? 0x304b36 : 0x7eaa70);
-      glow.emissiveIntensity = night ? 2.3 : 0.2;
+      lighting.setNight(night);
     },
     dispose() {
+      lighting.dispose();
       const geometries = new Set(),
         materials = new Set();
       group.traverse((o) => {

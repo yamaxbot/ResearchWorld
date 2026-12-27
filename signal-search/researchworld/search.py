@@ -17,6 +17,7 @@ _encoder_lock = threading.Lock()
 _warm = threading.Event()
 _warm_started = False
 QUERY_ALIASES = {
+    "объясним": "explainable artificial intelligence xai",
     "нейроинтерфейс": "brain computer interface EEG",
     "аккумулятор": "battery batteries energy storage",
     "робот": "robot robotics manipulation",
@@ -131,9 +132,12 @@ def search(folder, query, direction=None, mode=None, limit=30, semantic=True, di
     if diagnostics is not None:
         diagnostics["semantic"] = False
     folder = Path(folder)
+    all_records = load_records(str(folder))
+    if mode is None and any(r['mode'] == 'all' for r in all_records):
+        mode = 'all'
     records = [
         r
-        for r in load_records(str(folder))
+        for r in all_records
         if (not direction or r["directionId"] == direction) and (not mode or r["mode"] == mode)
     ]
     query = query + " " + " ".join(value for stem, value in QUERY_ALIASES.items() if stem in query.lower())

@@ -130,26 +130,40 @@ function buildNeighborhoods(plots) {
     const walk = perimeter.map(([x, z], i) => add(`p_${block.id}_w${i}`, x, z));
     for (let i = 0; i < walk.length; i++) link(pedEdges, walk[i], walk[(i + 1) % walk.length]);
     const hub = add(`p_${block.id}_hub`, 0, 0, 'park');
-    for (const sx of [-1, 1])
+    // A continuous square promenade. Split each side at the access lanes
+    // so people can reach an entrance without cutting through planted beds.
+    const corners = new Map(), gates = new Map(), taps = new Map();
+    for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const corner = add(`p_${block.id}_${sx}_${sz}`, sx * 20, sz * 20, 'park');
+        const key = sx + ':' + sz;
+        const corner = add('corner_' + block.id + key, sx * 20, sz * 20, 'park');
+        corners.set(key, corner);
         link(pedEdges, hub, corner);
         const vertical = sz < 0 ? (sx < 0 ? 1 : 3) : sx < 0 ? 11 : 9;
         const horizontal = sx < 0 ? (sz < 0 ? 15 : 13) : sz < 0 ? 5 : 7;
         link(pedEdges, corner, walk[vertical]);
-        link(pedEdges, corner, walk[horizontal]);
+        const tap = add('tap_' + block.id + key, sx * 40, sz * 20);
+        taps.set(key, tap);
+        link(pedEdges, corner, tap);
+        link(pedEdges, tap, walk[horizontal]);
       }
+    }
+    for (const [x,z] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const key = x + ':' + z;
+      const gate = add('gate_' + block.id + key, x * 20, z * 20, 'park');
+      gates.set(key,gate);
+      link(pedEdges,hub,gate);
+      for (const sign of [-1,1]) {
+        link(pedEdges,gate,corners.get((x || sign) + ':' + (z || sign)));
+      }
+    }
     for (const plotId of block.plotIds) {
-      const plot = plotById.get(plotId),
-        dx = plot.position.x - block.center.x,
-        dz = plot.position.z - block.center.z;
-      let x = dx,
-        z = dz;
-      if (dz) z -= Math.sign(dz) * 14;
-      else x -= Math.sign(dx) * 14;
-      add(plot.entranceNodeId, x, z, 'entrance');
-      const destination = dx && dz ? `p_${block.id}_${Math.sign(dx)}_${Math.sign(dz)}` : hub;
-      link(pedEdges, plot.entranceNodeId, destination);
+      const plot = plotById.get(plotId);
+      const dx = Math.sign(plot.position.x - block.center.x);
+      const dz = Math.sign(plot.position.z - block.center.z);
+      const key = dx + ':' + dz;
+      add(plot.entranceNodeId, dx * (dz ? 40 : 26), dz * 26, 'entrance');
+      link(pedEdges, plot.entranceNodeId, (dx && dz ? taps : gates).get(key));
     }
     const east = byCell.get(`${block.column + 1}:${block.row}`),
       south = byCell.get(`${block.column}:${block.row + 1}`);
@@ -177,6 +191,8 @@ export function createLiveCityBundle(raw) {
   const districts = new Map();
   const manifest = { neutralAssetId: 'buildings/building_08', neutralSchemeIdx: 4, byTechnology: {} };
   const plots = [];
+  const seed = [...String(raw.directionId || raw.cityId) + raw.mode]
+    .reduce((n,c) => (Math.imul(n,31) + c.charCodeAt(0)) >>> 0, 0);
   const technologies = raw.technologies.map((t, i) => {
     const position = slotPosition(t.slot);
     const [localX, localZ] = HOME_OFFSETS[t.slot % HOME_OFFSETS.length];
@@ -193,7 +209,10 @@ export function createLiveCityBundle(raw) {
       });
     }
     const assetFamily = {
-      tiers: ['buildings/building_08', 'buildings/building_21', 'buildings/building_45'],
+      tiers: [[1,15],[16,15],[31,20]].map(([base,size]) => {
+        const index = base + (seed + t.slot * 7) % size;
+        return 'buildings/building_' + String(index).padStart(2,'0');
+      }),
       schemeIdx: Number(t.id.replace(/\D/g, '')) % 8,
     };
     manifest.byTechnology[t.id] = assetFamily;
@@ -258,7 +277,7 @@ export function createLiveCityBundle(raw) {
     natureBelt,
     explorationBounds: natureBelt.outerBounds,
     startCamera: {
-      position: { x: center.x + extent * 1.18, y: extent * 1.03, z: center.z + extent * 1.18 },
+      position: { x: center.x + extent * .79, y: extent * 1.45, z: center.z + extent * 1.31 },
       target: { x: center.x, y: 10, z: center.z },
     },
     roadGraph: {

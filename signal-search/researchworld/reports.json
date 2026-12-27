@@ -1,0 +1,106 @@
+{
+  "T10768": {
+    "market": {
+      "value": 860000000000,
+      "unit": "USD",
+      "source": "IEA · Global EV Outlook 2026",
+      "url": "https://www.iea.org/files/857aa690-2a43-453f-9f12-147cc8f0a1dd/GlobalEVOutlook2026.pdf#page=64",
+      "period": "2025",
+      "scope": "Мировые расходы на покупку электрических легковых автомобилей, без инфраструктуры",
+      "confidence": "Приблизительная оценка IEA",
+      "observedAt": "2026-12-26"
+    },
+    "commercialization": {
+      "source": "IEA · Global EV Outlook 2026",
+      "confidence": "Приблизительная доля",
+      "observedAt": "2026-12-26",
+      "unit": "% моделей",
+      "value": 40,
+      "period": "2025",
+      "scope": "Доля электрических автомобилей среди доступных моделей легковых автомобилей в мире, включая подключаемые гибриды.",
+      "url": "https://www.iea.org/reports/global-ev-outlook-2026/trends-in-electric-cars/"
+    }
+  },
+  "T10783": {
+    "patents": {
+      "value": 8090,
+      "previous": 7584,
+      "unit": "семейств",
+      "source": "EPO · Innovation trends in additive manufacturing · E1",
+      "url": "https://link.epo.org/web/service-support/publications/en-additive-manufacturing-study-2023-executive-summary.pdf#page=2",
+      "period": "2020",
+      "previousPeriod": "2019",
+      "scope": "3D-печать в мире · международные патентные семейства по году первой публикации",
+      "confidence": "Исторический срез EPO",
+      "observedAt": "2026-12-26"
+    }
+  },
+  "T13382": {
+    "investment": {
+      "value": 18600000000,
+      "unit": "USD",
+      "source": "Dealroom · Global Q4 2024 · 11",
+      "url": "https://dealroom.co/uploaded/2025/01/wrapped24-Dealroom-global-vc.pdf#page=11",
+      "period": "2024",
+      "scope": "Венчурные инвестиции в робототехнику в мире по классификации Dealroom",
+      "confidence": "Округлённая оценка отрасли",
+      "observedAt": "2026-12-26"
+    },
+    "commercialization": {
+      "value": 944,
+      "unit": "компаний",
+      "source": "IFR · World Robotics 2025",
+      "url": "https://ifr.org/img/worldrobotics/Executive_Summary_WR_2025_Service_Robots.pdf#page=1",
+      "period": "2025",
+      "scope": "Известные IFR производители сервисных роботов в мире, включая стадии прототипа и поиска средств",
+      "confidence": "Косвенный показатель",
+      "observedAt": "2026-12-26"
+    }
+  },
+  "T11995": {
+    "investment": {
+      "value": 35000000000,
+      "unit": "USD",
+      "source": "Dealroom · Global Q4 2024 · 11",
+      "url": "https://dealroom.co/uploaded/2025/01/wrapped24-Dealroom-global-vc.pdf#page=11",
+      "period": "2024",
+      "scope": "Венчурные инвестиции в финтех в мире по классификации Dealroom",
+      "confidence": "Округлённая оценка отрасли",
+      "observedAt": "2026-12-26"
+    }
+  },
+  "T13904": {
+    "patents": {
+      "source": "Stanford HAI · AI Index 2026",
+      "confidence": "Отраслевая оценка, охват шире темы",
+      "observedAt": "2026-12-26",
+      "unit": "патентов",
+      "value": 131121,
+      "period": "2024",
+      "scope": "Все области ИИ в мире · выданные патенты, рис. 1.7.1",
+      "url": "https://hai.stanford.edu/assets/files/ai_index_report_2026.pdf#page=57"
+    },
+    "investment": {
+      "source": "Stanford HAI · AI Index 2026",
+      "confidence": "Отраслевая оценка, охват шире темы",
+      "observedAt": "2026-12-26",
+      "unit": "USD",
+      "value": 344660000000,
+      "period": "2025",
+      "scope": "Все области ИИ в мире · частные инвестиции в компании по данным Quid",
+      "url": "https://hai.stanford.edu/assets/files/ai_index_report_2026.pdf#page=178"
+    }
+  },
+  "T11276": {
+    "trl": {
+      "source": "ChemSusChem · оценка авторов статьи",
+      "confidence": "Только кремниевые панели",
+      "observedAt": "2026-12-26",
+      "unit": "TRL",
+      "value": 9,
+      "period": "2026",
+      "scope": "Кремниевая фотовольтаика. У других типов солнечных элементов уровень готовности отличается.",
+      "url": "https://doi.org/10.1002/cssc.202502409"
+    }
+  }
+}

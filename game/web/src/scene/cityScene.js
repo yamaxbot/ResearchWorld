@@ -1,20 +1,17 @@
+import { towerCrane } from './towerCrane.js';
 import * as THREE from 'three';
 import { BUILDING_CATALOG } from '../../../../models/src/assets/buildings.js';
 import { setMaterialsNightMode } from '../../../../models/src/materials.js';
 import { deriveBuildingState, selectBuildingAsset } from '../domain/buildingState.js';
-import {
-  deriveInterestActivity,
-  allocateActivityBudget,
-  buildLiveActivityAllocation,
-} from '../domain/activity.js';
-import { createSimulation, updateTraffic, reconcileAgents } from '../domain/simulation.js';
+import { buildLiveActivityAllocation } from '../domain/activity.js';
+import { createSimulation, updateTraffic } from '../domain/simulation.js';
 import { getParkingSummary } from '../domain/parking.js';
-import { buildCityEnvironment } from './environment.js';
 import { buildLiveEnvironment } from './liveEnvironment.js';
 import { createCameraController } from './cameraController.js';
 import { attachScenePicker } from './picking.js';
-import { createAgentRenderer } from './agentRenderer.js';
 import { createLiveAgentRenderer } from './liveAgentRenderer.js';
+import { buildLayerProfiles, isSnapshot, layers } from './layerProfiles.js';
+import { analyticalDetails, applyArchitecture } from './analyticalDetails.js';
 
 const DYNAMICS_COLORS = {
   growth: 0x2f855a, // ботанический зелёный (рост в палитре Felt)
@@ -35,7 +32,6 @@ function createConstructionOverlay(width, depth) {
   g.name = 'construction_overlay';
 
   const fenceMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.75 });
-  const craneMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.5, metalness: 0.25 });
 
   const hw = width / 2 - 0.8;
   const hd = depth / 2 - 0.8;
@@ -57,17 +53,7 @@ function createConstructionOverlay(width, depth) {
   right.position.set(hw, barH / 2, 0);
   g.add(right);
 
-  // Небольшой башенный кран в углу участка (выше максимальной ступени стройплощадки)
-  const mast = new THREE.Mesh(new THREE.BoxGeometry(1.1, 38, 1.1), craneMat);
-  mast.position.set(hw - 1.4, 19, -hd + 1.4);
-  mast.castShadow = true;
-  g.add(mast);
-
-  const jib = new THREE.Mesh(new THREE.BoxGeometry(14, 0.9, 0.9), craneMat);
-  jib.position.set(hw - 6.5, 37.5, -hd + 1.4);
-  jib.castShadow = true;
-  g.add(jib);
-
+  towerCrane(g, -hw + 1.8, -hd + 1.8, 28);
   return g;
 }
 
@@ -136,9 +122,9 @@ function measureBaseSize(modelGroup) {
   return { x: Math.max(1, size.x), y: Math.max(1, size.y), z: Math.max(1, size.z) };
 }
 
-function fitScaleFromSize(baseSize, plot, targetScaleXZ, targetHeight) {
+export function fitScaleFromSize(baseSize, plot, targetScaleXZ, targetHeight, profile) {
   const maxW = plot.buildableEnvelope.maxWidth - 2.2;
-  const maxD = plot.buildableEnvelope.maxDepth - 2.2;
+  const maxD = plot.buildableEnvelope.maxDepth - (profile?.cars ? 11.6 : 2.2);
   const maxH = plot.buildableEnvelope.maxHeight;
 
   const maxFitXZ = Math.min(maxW / baseSize.x, maxD / baseSize.z);
@@ -208,7 +194,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
   scene.add(dirLight);
 
   // Окружение
-  const environment = bundle.mode === 'live' ? buildLiveEnvironment(bundle) : buildCityEnvironment(bundle);
+  const environment = buildLiveEnvironment(bundle);
   scene.add(environment.group);
 
   // Камера
@@ -217,6 +203,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
     renderer.domElement,
     bundle.startCamera,
     bundle.explorationBounds || bundle.bounds,
+    callbacks.onFlight,
   );
   cameraCtrl.setReducedMotion(reducedMotion);
 
@@ -227,19 +214,25 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
 
   const buildingInstances = new Map(); // techId -> { wrapper, modelGroup, assetId, plinth, transition, plot, state }
   let selectableRegistry = [];
-
-  function buildAllocationForBundle(targetBundle) {
-    if (targetBundle.mode === 'live') return buildLiveActivityAllocation(targetBundle);
-    const targets = targetBundle.technologies.map((t) =>
-      deriveInterestActivity({ technologyId: t.id, interest: t.metrics.interest }, { version: 'demo-v1' }),
-    );
-    return allocateActivityBudget(targets, {
-      maxCars: 22,
-      maxPedestrians: 44,
-      backgroundCars: 4,
-      backgroundPedestrians: 6,
-    });
+  const details = analyticalDetails(scene, buildingInstances);
+  let layer = document.documentElement.dataset.rwLayer || 'popularity';
+  let profiles = buildLayerProfiles(bundle, layer);
+  function renderDetails() {
+    details.render(profiles, isNight);
+    details.select(selectedTechId);
   }
+  function changeLayer(event) {
+    if (!layers.includes(event.detail)) return;
+    layer = event.detail;
+    if (!isSnapshot(bundle)) return;
+    profiles = buildLayerProfiles(bundle, layer);
+    for (const tech of bundle.technologies) {
+      const inst = buildingInstances.get(tech.id);
+      if (inst) updateBuildingForTimeline(tech, inst.plot);
+    }
+    renderDetails();
+  }
+  document.addEventListener('rw-layer', changeLayer);
 
   function updateHighlights() {
     for (const [techId, inst] of buildingInstances.entries()) {
@@ -258,19 +251,28 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
   function disposeObject3D(obj) {
     obj.traverse((child) => {
       if (child.isMesh && child.geometry) {
+        if (child.isInstancedMesh) child.dispose();
         child.geometry.dispose();
       }
     });
   }
 
-  function instantiateBuilding(tech, plot, animateFromPrev = null) {
+  function visualState(tech, plot) {
+    const profile = profiles.get(tech.id);
     const state = deriveBuildingState(
-      { technologyId: tech.id, ...tech.metrics, lifecycle: tech.lifecycle },
+      { technologyId: tech.id, ...tech.metrics, lifecycle: tech.lifecycle,
+        popularity: profile ? profile.height : tech.metrics.popularity },
       { version: 'demo-v1', minHeight: 14 },
       plot,
       bundle.assetManifest,
     );
     const assetChoice = selectBuildingAsset(state, bundle.assetManifest, { neutralSchemeIdx: 4 });
+    applyArchitecture(assetChoice, state, profile);
+    return { state, assetChoice, profile };
+  }
+
+  function instantiateBuilding(tech, plot, animateFromPrev = null) {
+    const { state, assetChoice, profile } = visualState(tech, plot);
     const catalogItem = BUILDING_BY_ID.get(assetChoice.assetId) || BUILDING_CATALOG[7];
 
     let inst = buildingInstances.get(tech.id);
@@ -283,6 +285,11 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
 
       const plinth = createPlotPlinth(plot, state.dynamics);
       wrapper.add(plinth.group);
+      const path = new THREE.Mesh(new THREE.BoxGeometry(2.6,.06,1),
+        new THREE.MeshStandardMaterial({color:0xdacdb5, roughness:.92}));
+      path.receiveShadow = true;
+      wrapper.add(path);
+      plinth.entry = path;
 
       if (tech.lifecycle === 'construction') {
         wrapper.add(
@@ -306,7 +313,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
     }
 
     const prevScale = inst.modelGroup ? inst.modelGroup.scale.clone() : new THREE.Vector3(0.85, 0.25, 0.85);
-    const assetChanged = inst.assetId !== assetChoice.assetId;
+    const assetChanged = inst.assetId !== assetChoice.assetId || inst.schemeIdx !== assetChoice.schemeIdx;
 
     if (assetChanged || !inst.modelGroup) {
       if (inst.modelGroup) {
@@ -320,6 +327,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       inst.wrapper.add(meshGroup);
       inst.modelGroup = meshGroup;
       inst.assetId = assetChoice.assetId;
+      inst.schemeIdx = assetChoice.schemeIdx;
     }
 
     const targetScale = fitScaleFromSize(
@@ -327,6 +335,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       plot,
       state.targetScaleXZ,
       state.targetHeight,
+      profile,
     );
     inst.state = state;
     inst.timelineTarget = null;
@@ -361,15 +370,9 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       return;
     }
 
-    const state = deriveBuildingState(
-      { technologyId: tech.id, ...tech.metrics, lifecycle: tech.lifecycle },
-      { version: 'demo-v1', minHeight: 14 },
-      plot,
-      bundle.assetManifest,
-    );
-    const assetChoice = selectBuildingAsset(state, bundle.assetManifest, { neutralSchemeIdx: 4 });
+    const { state, assetChoice, profile } = visualState(tech, plot);
 
-    if (inst.assetId !== assetChoice.assetId) {
+    if (inst.assetId !== assetChoice.assetId || inst.schemeIdx !== assetChoice.schemeIdx) {
       // Сохраняем текущую фактическую высоту перед заменой модели, чтобы крыша не «прыгала»
       const prevWorldHeight = inst.modelGroup.scale.y * (inst.baseSize?.y || 1);
       const catalogItem = BUILDING_BY_ID.get(assetChoice.assetId) || BUILDING_CATALOG[7];
@@ -382,11 +385,18 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       inst.wrapper.add(meshGroup);
       inst.modelGroup = meshGroup;
       inst.assetId = assetChoice.assetId;
-      const matched = fitScaleFromSize(inst.baseSize, plot, state.targetScaleXZ, prevWorldHeight);
+      inst.schemeIdx = assetChoice.schemeIdx;
+      const matched = fitScaleFromSize(inst.baseSize, plot, state.targetScaleXZ, prevWorldHeight, profile);
       inst.modelGroup.scale.set(matched.x, matched.y, matched.z);
     }
 
-    const targetScale = fitScaleFromSize(inst.baseSize, plot, state.targetScaleXZ, state.targetHeight);
+    const targetScale = fitScaleFromSize(inst.baseSize, plot, state.targetScaleXZ, state.targetHeight, profile);
+    // A parking bay may reappear on return to the present. Contract the
+    // footprint before the next frame, even when height is still interpolating.
+    if (profile?.cars) {
+      inst.modelGroup.scale.x = Math.min(inst.modelGroup.scale.x, targetScale.x);
+      inst.modelGroup.scale.z = Math.min(inst.modelGroup.scale.z, targetScale.z);
+    }
     inst.state = state;
     inst.transition = null;
     inst.plinth.rimMat.color.setHex(DYNAMICS_COLORS[state.dynamics] ?? DYNAMICS_COLORS.stable);
@@ -410,11 +420,12 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
     if (plot) instantiateBuilding(tech, plot, false);
   }
   rebuildSelectableRegistry();
+  renderDetails();
 
   // Симуляция агентов
-  const initialAllocation = buildAllocationForBundle(bundle);
+  const initialAllocation = buildLiveActivityAllocation(bundle);
   const simulation = createSimulation(bundle, initialAllocation, 2026);
-  const agentRenderer = bundle.mode === 'live' ? createLiveAgentRenderer(scene) : createAgentRenderer(scene);
+  const agentRenderer = createLiveAgentRenderer(scene);
   agentRenderer.sync(simulation, 0, reducedMotion);
 
   // Picking (выбор зданий кликом)
@@ -428,6 +439,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
     },
     onSelect(techId) {
       selectedTechId = techId;
+      details.select(selectedTechId);
       updateHighlights();
       callbacks.onSelect?.(techId);
     },
@@ -483,31 +495,33 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
     // Локальная симуляция (останавливается в reducedMotion, оставляя статичную репрезентацию)
     if (!reducedMotion) {
       updateTraffic(simulation, dt);
+      environment.update?.(simulation.simTime);
+    }
+    // Track the real footprint during animated changes of year and layer.
+    for (const {plinth, plot, baseSize, modelGroup} of buildingInstances.values()) {
+      if (!plinth.entry || !baseSize) continue;
+      const width = baseSize.x * modelGroup.scale.x + 1.05;
+      const depth = baseSize.z * modelGroup.scale.z + 1.05;
+      plinth.group.scale.set(width / plot.buildableEnvelope.maxWidth, 1, depth / plot.buildableEnvelope.maxDepth);
+      const end = 14.15;
+      const start = depth/2;
+      plinth.entry.scale.z = Math.max(.05, end - start);
+      plinth.entry.position.set(0,.067,(start+end)/2);
     }
     agentRenderer.sync(simulation, dt, reducedMotion);
 
     cameraCtrl.update(dt);
+    details.update(reducedMotion ? 0 : dt);
     renderer.render(scene, camera);
     callbacks.onRender?.();
   }
   rafId = requestAnimationFrame(animate);
 
   return {
-    applyWorldRelease(newBundle) {
-      bundle = newBundle;
-      simulation.bundle = newBundle;
-      for (const tech of bundle.technologies) {
-        const plot = bundle.plots.find((p) => p.id === tech.plotId);
-        if (plot) instantiateBuilding(tech, plot, true);
-      }
-      rebuildSelectableRegistry();
-      const nextAlloc = buildAllocationForBundle(bundle);
-      reconcileAgents(simulation, nextAlloc);
-      agentRenderer.sync(simulation, 0, reducedMotion);
-      updateHighlights();
-    },
     applyTimelineSnapshot(projectedBundle, options = {}) {
+      const changed = isSnapshot(bundle) !== isSnapshot(projectedBundle);
       bundle = projectedBundle;
+      if (changed) profiles = buildLayerProfiles(bundle, layer);
       simulation.bundle = projectedBundle;
       const plotById = new Map(bundle.plots.map((p) => [p.id, p]));
       const instant = Boolean(options.instant);
@@ -515,10 +529,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
         const plot = plotById.get(tech.plotId);
         if (plot) updateBuildingForTimeline(tech, plot, instant);
       }
-      if (options.reconcileTraffic && bundle.isSynthetic) {
-        const nextAlloc = buildAllocationForBundle(bundle);
-        reconcileAgents(simulation, nextAlloc);
-      }
+      if (changed) renderDetails();
     },
     getCameraTelemetry() {
       const dir = new THREE.Vector3();
@@ -577,6 +588,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
     setNightMode(night) {
       isNight = Boolean(night);
       setMaterialsNightMode(isNight);
+      details.setNight(isNight);
       environment.setNightMode(isNight);
       agentRenderer.setNightMode?.(isNight);
       if (isNight) {
@@ -611,6 +623,7 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
     },
     setSelectedTechnology(techId) {
       selectedTechId = techId || null;
+      details.select(selectedTechId);
       updateHighlights();
     },
     getMetricsSnapshot() {
@@ -626,6 +639,8 @@ export function mountCityScene(initialBundle, containerEl, callbacks = {}) {
       disposed = true;
       cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('rw-layer', changeLayer);
+      details.dispose();
       window.removeEventListener('resize', onResize);
       picker.dispose();
       cameraCtrl.dispose();

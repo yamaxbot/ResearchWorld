@@ -1,10 +1,9 @@
 import { CITY_CATALOG } from './data/catalog.js';
-import { createDemoAiCityBundle, applyDemoPresetToBundle } from './data/demoAiCity.js';
 import { createLiveCityBundle } from './data/liveCity.js';
+import { setupLayers, syncLayers, layerLabel } from './ui/layers.js';
 import { extractTimelineBounds, projectBundleAtYear, formatTimelineDate } from './domain/timeline.js';
 import { createCustomCityStore, buildCustomCityRaw, exportCustomCityJson, parseCustomCityImport } from './domain/customCity.js';
 import { renderCatalogView, renderDistrictBar } from './ui/shell.js';
-import { createDemoControls } from './ui/demoControls.js';
 import { createTechCardController } from './ui/techCard.js';
 import { createTechListController } from './ui/techList.js';
 import { createTimelinePlayer } from './ui/timelinePlayer.js';
@@ -14,16 +13,15 @@ import { createLeaderboardController } from './ui/leaderboard.js';
 
 const $ = (id) => document.getElementById(id);
 
-const baseDemoBundle = createDemoAiCityBundle();
 /** Локальное хранилище пользовательского города («Мой город»). */
 const customStore = createCustomCityStore();
 /** Кэш загруженных JSON-снимков городов, чтобы мгновенно извлекать полные ряды `yearCounts`. */
 const cityJsonCache = new Map();
 
 /** Неизменяемый базовый снимок активного города (исходные данные для проекций таймлайна). */
-let baseCityBundle = baseDemoBundle;
+let baseCityBundle = null;
 /** Активный снимок (спроектированный на текущий год таймлайна). */
-let currentBundle = baseDemoBundle;
+let currentBundle = null;
 let sceneHandle = null;
 let selectedTechId = null;
 let routeSequence = 0;
@@ -36,7 +34,7 @@ let searchAbort = null;
 let lastUiSyncAt = 0;
 
 const catalogView = $('catalog-view');
-const demoView = $('demo-view');
+const cityView = $('city-view');
 const sceneContainer = $('scene-container');
 const techListPanel = $('tech-list-panel');
 const legendPanel = $('legend-panel');
@@ -92,7 +90,6 @@ const techCard = createTechCardController($('tech-card-panel'), {
     customCityPanel.setSelected(null);
     floatingPins.setSelected(null);
     leaderboard.setSelected(null);
-    demoControls.setSelectedTechnology(null);
   },
   onFocus: (id) => sceneHandle?.focusBuilding(id),
   onSelectRelated: (id) => selectTechnology(id, true),
@@ -189,9 +186,9 @@ const timelinePlayer = createTimelinePlayer($('timeline-dock'), {
   onTimeChange(year, meta) {
     if (!baseCityBundle) return;
     currentBundle = projectBundleAtYear(baseCityBundle, year);
+    syncLayers(currentBundle);
     sceneHandle?.applyTimelineSnapshot(currentBundle, {
       instant: meta.scrubbing && reducedMotion,
-      reconcileTraffic: !meta.playing && !meta.scrubbing,
     });
     updateTimelineSummary(currentBundle);
     updateTelemetryTimeline(year, meta.speed);
@@ -205,33 +202,10 @@ const timelinePlayer = createTimelinePlayer($('timeline-dock'), {
       leaderboard.update(currentBundle);
       if (selectedTechId) techCard.updateTimelineMetrics(currentBundle);
       if (!techListPanel.hidden) techList.updateBundleKeepFilters(currentBundle);
-      if (!currentBundle.isSynthetic && !currentBundle.isCustomCity) updateLiveMetaLine(currentBundle);
+      if (!currentBundle.isCustomCity) updateLiveMetaLine(currentBundle);
     }
   },
 });
-
-const demoControls = createDemoControls($('demo-controls'), {
-  onPresetChange(preset, scope) {
-    baseCityBundle = applyDemoPresetToBundle(baseDemoBundle, preset, scope, baseCityBundle);
-    const tlState = timelinePlayer.getState();
-    currentBundle = projectBundleAtYear(baseCityBundle, tlState.year);
-    refreshDemo();
-  },
-  onReset() {
-    baseCityBundle = createDemoAiCityBundle();
-    const bounds = timelinePlayer.mount(baseCityBundle);
-    currentBundle = projectBundleAtYear(baseCityBundle, bounds.maxYear);
-    updateTimelineSummary(currentBundle);
-    refreshDemo();
-    sceneHandle?.resetOverview();
-  },
-});
-
-function refreshDemo() {
-  sceneHandle?.applyWorldRelease(currentBundle);
-  techList.setBundle(currentBundle);
-  if (selectedTechId) selectTechnology(selectedTechId);
-}
 
 /**
  * Перестраивает 3D-сцену и таймлайн пользовательского города после добавления или удаления здания.
@@ -292,11 +266,7 @@ function updateTelemetryRail() {
     $('tel-v3').textContent = `${String(cam.bearingDeg.toFixed(1)).padStart(5, '0')}°`;
     $('tel-k4').textContent = 'ZOOM';
     $('tel-v4').textContent = cam.zoom.toFixed(1);
-    $('tel-crs').textContent = currentBundle.isCustomCity
-      ? 'MY-CITY:V1'
-      : currentBundle.isSynthetic
-        ? 'RW-DEMO:V1'
-        : 'OPENALEX:V2';
+    $('tel-crs').textContent = currentBundle.isCustomCity ? 'MY-CITY:V1' : 'OPENALEX:V2';
     $('tel-scale-label').textContent = `${cam.altitude} m`;
   } else {
     const scrollMax = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
@@ -316,7 +286,7 @@ function updateTelemetryRail() {
 }
 
 function selectTechnology(id, focus = false) {
-  const tech = currentBundle.technologies.find((t) => t.id === id);
+  const tech = currentBundle?.technologies.find((t) => t.id === id);
   if (!tech) return;
   selectedTechId = id;
   sceneHandle?.setSelectedTechnology(id);
@@ -324,7 +294,6 @@ function selectTechnology(id, focus = false) {
   customCityPanel.setSelected(id);
   floatingPins.setSelected(id);
   leaderboard.setSelected(id);
-  demoControls.setSelectedTechnology(tech);
   techCard.openTechnologyCard(id, currentBundle, sceneHandle?.getMetricsSnapshot());
   if (focus) sceneHandle?.focusBuilding(id);
 }
@@ -333,7 +302,7 @@ function toggleList(force) {
   const open = typeof force === 'boolean' ? force : techListPanel.hidden;
   techListPanel.hidden = !open;
   $('btn-toggle-list').setAttribute('aria-expanded', String(open));
-  if (open) {
+  if (open && currentBundle) {
     techList.updateBundleKeepFilters(currentBundle);
   }
 }
@@ -373,7 +342,7 @@ async function refreshCatalog(signal) {
   const byId = new Map((manifest?.directions || []).map((d) => [d.id, d]));
   $('atlas-technology-total').textContent = manifest?.directions
     ? manifest.directions
-        .reduce((total, d) => total + d.counts.weak + d.counts.popular, 0)
+        .reduce((total, d) => total + (d.counts.all ?? (d.counts.weak + d.counts.popular)), 0)
         .toLocaleString('ru-RU')
     : '—';
   renderCatalogView(
@@ -381,8 +350,8 @@ async function refreshCatalog(signal) {
     CITY_CATALOG.map((d) => ({ ...d, ...byId.get(d.id), liveReady: Boolean(manifest?.releaseId) })),
   );
   $('catalog-status').textContent = manifest?.releaseId
-    ? `Локальный срез ${new Date(manifest.generatedAt).toLocaleDateString('ru-RU')} · 40 городов · 2020–2026`
-    : 'Локальный набор данных недоступен. Демонстрация открывается отдельно.';
+    ? `Локальный срез ${new Date(manifest.generatedAt).toLocaleDateString('ru-RU')} · 20 направлений · 2020–2026`
+    : 'Локальный набор данных недоступен.';
 }
 
 function updateLiveMetaLine(bundle) {
@@ -406,23 +375,25 @@ function liveInfo(bundle) {
     year: 'numeric',
   });
   $('observation-mode').textContent =
-    bundle.sourceMode === 'weak' ? 'Ранние сигналы роста' : 'Научная популярность';
+    bundle.sourceMode === 'weak' ? 'Ранние сигналы роста' : 'По научной популярности';
   document.body.dataset.cityMode = bundle.sourceMode;
   $('live-city-population').textContent = '';
 
   const weak = bundle.sourceMode === 'weak';
   $('live-city-info').hidden = false;
   $('live-city-title').textContent = bundle.cityName;
-  $('live-city-subtitle').textContent = weak ? 'Город слабых сигналов' : 'Город научной популярности';
+  $('live-city-subtitle').textContent = weak ? 'Слабые сигналы' : 'Темы по популярности';
   $('city-weak-link').href = `#/city/${bundle.directionId}/weak`;
   $('city-popular-link').href = `#/city/${bundle.directionId}/popular`;
   $('city-weak-link').classList.toggle('active', weak);
   $('city-popular-link').classList.toggle('active', !weak);
   $('live-city-caption').textContent = weak
-    ? 'Выше здание — сильнее ранняя динамика. Перемотайте время, чтобы увидеть зарождение сигналов.'
-    : 'Выше здание — больше объём публикаций на фиксированной шкале направления. Запустите таймлайн 2020–2026.';
+    ? 'Здесь собраны небольшие растущие темы. Для сравнения динамики выберите слой «Потенциал».'
+    : 'Здесь собраны остальные профильные темы направления. В списке они отсортированы по научной популярности.';
   updateLiveMetaLine(bundle);
-  $('live-city-empty').textContent = bundle.emptyReason || '';
+  $('live-city-empty').textContent = bundle.emptyReason && weak
+    ? 'В этом выпуске нет профильных тем с достаточным ростом. Откройте «По популярности» выше.'
+    : bundle.emptyReason || '';
   $('live-city-empty').hidden = !bundle.emptyReason;
 }
 
@@ -431,6 +402,7 @@ async function mountBundle(bundle, sequence, opts = {}) {
   const bounds = extractTimelineBounds(bundle);
   currentBundle = bounds.hasHistory ? projectBundleAtYear(bundle, bounds.maxYear) : bundle;
 
+  setupLayers(currentBundle, () => techList.updateBundleKeepFilters(currentBundle));
   techList.setBundle(currentBundle);
   $('btn-toggle-list').textContent = `Список (${currentBundle.technologies.length})`;
   $('tech-list-heading').textContent = `Технологии города (${currentBundle.technologies.length})`;
@@ -438,8 +410,7 @@ async function mountBundle(bundle, sequence, opts = {}) {
   renderDistrictBar($('district-bar'), currentBundle.districts, (id) => sceneHandle?.focusDistrict(id));
   $('district-bar').hidden = currentBundle.districts.length === 0;
 
-  $('demo-controls').hidden = !currentBundle.isSynthetic;
-  $('live-city-info').hidden = currentBundle.isSynthetic || Boolean(currentBundle.isCustomCity);
+  $('live-city-info').hidden = Boolean(currentBundle.isCustomCity);
 
   if (currentBundle.isCustomCity) {
     $('data-pill').textContent = `МОЙ ГОРОД · ${currentBundle.technologies.length} технологий`;
@@ -452,17 +423,11 @@ async function mountBundle(bundle, sequence, opts = {}) {
     }
   } else {
     customCityPanel.close();
-    $('data-pill').textContent = currentBundle.isSynthetic
-      ? 'ДЕМО · синтетические данные'
-      : 'OPENALEX · 2020–2026';
-    $('data-pill').classList.toggle('real-data', !currentBundle.isSynthetic);
-    $('data-pill').title = currentBundle.isSynthetic
-      ? 'Изолированный демонстрационный набор'
-      : 'Научные темы и годовая статистика OpenAlex (локальный срез)';
+    $('data-pill').textContent = 'OPENALEX · 2020–2026';
+    $('data-pill').classList.add('real-data');
+    $('data-pill').title = 'Научные темы и годовая статистика OpenAlex (локальный срез)';
   }
 
-  $('live-legend').hidden = currentBundle.isSynthetic;
-  $('demo-legend').hidden = !currentBundle.isSynthetic;
 
   timelinePlayer.mount(baseCityBundle);
   updateTimelineSummary(currentBundle);
@@ -474,7 +439,7 @@ async function mountBundle(bundle, sequence, opts = {}) {
     updateTelemetryTimeline(NaN, 1);
   }
 
-  if (!currentBundle.isSynthetic && !currentBundle.isCustomCity) {
+  if (!currentBundle.isCustomCity) {
     liveInfo(currentBundle);
   }
 
@@ -483,6 +448,18 @@ async function mountBundle(bundle, sequence, opts = {}) {
     if (sequence !== routeSequence) return;
     sceneHandle = mountCityScene(currentBundle, sceneContainer, {
       initialReducedMotion: reducedMotion,
+      onFlight(active, locked) {
+        if (active) document.body.dataset.flight = 'true';
+        else delete document.body.dataset.flight;
+        $('start-flight').setAttribute('aria-pressed', String(active));
+        $('start-flight').textContent = active ? 'Завершить полёт' : '✈ Полёт';
+        $('flight-guide').hidden = !active;
+        $('flight-exit').hidden = !active || locked;
+        $('flight-look').textContent = locked ? 'Мышь — обзор' : 'Зажмите ЛКМ для обзора';
+        $('btn-camera-mode').dataset.mode = active ? 'freeFly' : 'overview';
+        $('btn-camera-mode').textContent = active ? 'Завершить полёт' : 'Летать (F)';
+        hoverTooltip.hidden = true;
+      },
       onHover(id, x, y) {
         const tech = currentBundle.technologies.find((t) => t.id === id);
         hoverTooltip.hidden = !tech;
@@ -492,7 +469,7 @@ async function mountBundle(bundle, sequence, opts = {}) {
           tech.metrics.popularity === null
             ? 'нет данных'
             : `${Math.round(tech.metrics.popularity * 100)} / 100`;
-        hoverTooltip.textContent = `${tech.name} · ${scoreText}${yearPart}`;
+        hoverTooltip.textContent = `${tech.name} · ${layerLabel(tech, currentBundle) ?? scoreText}${yearPart}`;
         hoverTooltip.style.left = `${Math.max(8, Math.min(innerWidth - 290, x + 14))}px`;
         hoverTooltip.style.top = `${Math.min(innerHeight - 48, y + 14)}px`;
       },
@@ -529,41 +506,33 @@ async function handleRoute() {
   disposeScene();
 
   const hash = location.hash || '#/';
-  const isDemo = hash.startsWith('#/demo');
   const isCustom = hash.startsWith('#/my-city');
-  const match = hash.match(/^#\/city\/([a-z-]+)\/(weak|popular)(?:\?|$)/);
-  const isCity = isDemo || isCustom || Boolean(match);
+  const match = hash.match(/^#\/city\/([a-z-]+)\/(all|weak|popular)(?:\?|$)/);
+  const isCity = isCustom || Boolean(match);
 
   document.body.dataset.view = isCity ? 'city' : 'atlas';
-  document.body.dataset.cityMode = isDemo ? 'demo' : isCustom ? 'custom' : match?.[2] || '';
+  document.body.dataset.cityMode = isCustom ? 'custom' : match?.[2] || '';
   document.body.dataset.night = String(isCity && isNight);
   setHudHidden(false);
 
   catalogView.hidden = isCity;
-  demoView.hidden = !isCity;
+  cityView.hidden = !isCity;
   $('scene-toolbar').hidden = !isCity;
   $('city-loading').hidden = true;
   $('live-city-info').hidden = true;
   $('observation-status').hidden = true;
-  $('demo-controls').hidden = true;
   $('btn-nav-catalog').classList.toggle('is-current', !isCity);
   $('btn-nav-custom').classList.toggle('is-current', isCustom);
-  $('btn-nav-demo').classList.toggle('is-current', isDemo);
   $('btn-camera-mode').dataset.mode = 'overview';
-  $('btn-camera-mode').textContent = 'Камера: Обзор';
+  $('btn-camera-mode').textContent = 'Летать (F)';
 
   updateCustomCityBadge();
 
   if (!isCity) {
-    $('data-pill').textContent = '20 НАПРАВЛЕНИЙ · 40 ГОРОДОВ';
+    $('data-pill').textContent = '20 НАПРАВЛЕНИЙ · 2 РЕЖИМА';
     $('data-pill').classList.remove('real-data');
     updateTelemetryRail();
     await refreshCatalog(routeAbort.signal);
-    return;
-  }
-
-  if (isDemo) {
-    await mountBundle(createDemoAiCityBundle(), sequence);
     return;
   }
 
@@ -589,9 +558,22 @@ async function handleRoute() {
 
   try {
     const suffix = manifest?.releaseId ? `?release_id=${encodeURIComponent(manifest.releaseId)}` : '';
-    const raw = await api(`/api/cities/${match[1]}/${match[2]}${suffix}`, routeAbort.signal);
+    const [, direction, requestedMode] = match;
+    const legacy = requestedMode === 'all';
+    let mode = legacy ? 'popular' : requestedMode;
+    const loadCity = (cityMode) => api(`/api/cities/${direction}/${cityMode}${suffix}`, routeAbort.signal);
+    let raw = await loadCity(mode);
+    const topic = new URLSearchParams(location.hash.split('?')[1] || '').get('tech');
+    if (legacy && topic && !raw.technologies.some(t => t.id === topic)) {
+      const weakCity = await loadCity('weak');
+      if (weakCity.technologies.some(t => t.id === topic)) {
+        raw = weakCity;
+        mode = 'weak';
+      }
+    }
     if (sequence !== routeSequence) return;
-    cityJsonCache.set(`${match[1]}:${match[2]}`, raw);
+    if (legacy) history.replaceState(history.state, '', hash.replace('/all', '/' + mode));
+    cityJsonCache.set(`${direction}:${mode}`, raw);
     await mountBundle(createLiveCityBundle(raw), sequence);
   } catch (error) {
     if (error.name === 'AbortError') return;
@@ -623,10 +605,10 @@ $('btn-toggle-info').onclick = () => {
 };
 $('btn-camera-mode').onclick = () => {
   const btn = $('btn-camera-mode');
-  const mode = sceneHandle?.setCameraMode(btn.dataset.mode === 'freeFly' ? 'overview' : 'freeFly');
-  btn.dataset.mode = mode || 'overview';
-  btn.textContent = mode === 'freeFly' ? 'Камера: Полёт (WASD)' : 'Камера: Обзор';
+  sceneHandle?.setCameraMode(btn.dataset.mode === 'freeFly' ? 'overview' : 'freeFly');
 };
+$('start-flight').onclick = () => $('btn-camera-mode').click();
+$('flight-exit').onclick = () => sceneHandle?.setCameraMode('overview');
 $('btn-night').onclick = () => {
   isNight = !isNight;
   $('btn-night').textContent = isNight ? 'День' : 'Ночь';
@@ -666,6 +648,17 @@ $('btn-close-legend').onclick = () => toggleLegend(false);
 
 addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+  if (e.altKey || e.metaKey || e.ctrlKey || e.target?.isContentEditable) return;
+  if (e.code === 'KeyF' && sceneHandle) {
+    e.preventDefault();
+    if (!e.repeat) $('btn-camera-mode').click();
+    return;
+  }
+  if (document.body.dataset.flight) {
+    if (e.code === 'Escape') sceneHandle?.setCameraMode('overview');
+    if (e.code === 'KeyR') sceneHandle?.resetOverview();
+    return;
+  }
   if (e.key === 'Escape') {
     if (hudHidden) setHudHidden(false);
     techCard.closeTechnologyCard();
@@ -713,7 +706,7 @@ $('global-search').addEventListener('input', () => {
         const name = document.createElement('strong');
         name.textContent = row.name;
         const meta = document.createElement('span');
-        meta.textContent = `${CITY_CATALOG.find((d) => d.id === row.directionId)?.name} · ${row.mode === 'weak' ? 'Слабый сигнал' : 'Научная популярность'} · ${Math.round(row.score)} / 100`;
+        meta.textContent = `${CITY_CATALOG.find((d) => d.id === row.directionId)?.name} · ${row.mode === 'weak' ? 'Слабый сигнал' : row.mode === 'popular' ? 'Научная популярность' : 'Профильная тема'} · ${Math.round(row.score)} / 100`;
         a.append(name, meta);
         target.append(a);
       }
@@ -724,10 +717,7 @@ $('global-search').addEventListener('input', () => {
 });
 
 setInterval(() => {
-  if (sceneHandle && currentBundle.isSynthetic) {
-    demoControls.updateStats(sceneHandle.getMetricsSnapshot());
-  }
-  if (sceneHandle && !currentBundle.isSynthetic && !currentBundle.isCustomCity) {
+  if (sceneHandle && !currentBundle.isCustomCity) {
     const stats = sceneHandle.getMetricsSnapshot();
     $('live-city-population').textContent =
       `На улицах: ${stats.pedestriansCount} пешеходов · ${stats.carsCount} автомобилей`;

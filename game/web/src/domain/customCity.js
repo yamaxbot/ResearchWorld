@@ -46,7 +46,7 @@ export function createCustomCityStore(storage = getDefaultStorage()) {
         .map((it, idx) => ({
           id: it.id,
           directionId: it.directionId || it.snapshot.directionId || 'custom',
-          mode: it.mode === 'weak' ? 'weak' : 'popular',
+          mode: cityMode(it.mode),
           slot: Number.isInteger(it.slot) && it.slot >= 0 ? it.slot : idx,
           addedAt: it.addedAt || new Date().toISOString(),
           snapshot: it.snapshot,
@@ -118,7 +118,7 @@ export function createCustomCityStore(storage = getDefaultStorage()) {
       const item = {
         id: techSnapshot.id,
         directionId: techSnapshot.directionId || 'custom',
-        mode: techSnapshot.mode === 'weak' ? 'weak' : 'popular',
+        mode: cityMode(techSnapshot.mode),
         slot: state.nextSlot,
         addedAt: new Date().toISOString(),
         snapshot: {
@@ -178,7 +178,7 @@ export function createCustomCityStore(storage = getDefaultStorage()) {
       const items = parsed.items.map((it, idx) => ({
         id: it.id,
         directionId: it.directionId || it.snapshot?.directionId || 'custom',
-        mode: it.mode === 'weak' ? 'weak' : 'popular',
+        mode: cityMode(it.mode),
         slot: Number.isInteger(it.slot) && it.slot >= 0 ? it.slot : idx,
         addedAt: it.addedAt || new Date().toISOString(),
         snapshot: {
@@ -218,7 +218,7 @@ export function exportCustomCityJson(storeState) {
     items: (storeState?.items || []).map((it) => ({
       id: it.id,
       directionId: it.directionId || 'custom',
-      mode: it.mode === 'weak' ? 'weak' : 'popular',
+      mode: cityMode(it.mode),
       slot: it.slot,
       addedAt: it.addedAt,
       snapshot: it.snapshot,
@@ -273,7 +273,7 @@ export function parseCustomCityImport(jsonText) {
     items.push({
       id,
       directionId: typeof raw.directionId === 'string' && raw.directionId ? raw.directionId : 'custom',
-      mode: raw.mode === 'weak' ? 'weak' : 'popular',
+      mode: cityMode(raw.mode),
       slot,
       addedAt: typeof raw.addedAt === 'string' ? raw.addedAt : new Date().toISOString(),
       snapshot: {
@@ -375,4 +375,8 @@ export function buildCustomCityRaw(storeState) {
         ? 'Добавьте интересующие технологии через поиск слева — они сразу появятся как 3D-здания и начнут расти на временной шкале.'
         : null,
   };
+}
+
+function cityMode(value) {
+  return value === 'all' || value === 'weak' ? value : 'popular';
 }

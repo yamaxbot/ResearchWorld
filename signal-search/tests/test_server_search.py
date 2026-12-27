@@ -6,7 +6,7 @@ from pathlib import Path
 
 from researchworld.narratives import parse_narratives
 from researchworld.search import build_release_index, search
-from researchworld.server import safe_static_path
+from researchworld.server import release_folder, safe_static_path
 
 
 class SearchAndServerTests(unittest.TestCase):
@@ -22,6 +22,26 @@ class SearchAndServerTests(unittest.TestCase):
         ]:
             self.assertIsNone(safe_static_path(path))
         self.assertIsNotNone(safe_static_path("/game/web/index.html"))
+
+    def test_release_prefers_local_and_falls_back_to_bundled_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            bundled = root / "sample-data"
+            bundled_release = bundled / "releases" / "rw-bundled"
+            local_release = data / "releases" / "rw-local"
+            for base, folder in [(bundled, bundled_release), (data, local_release)]:
+                folder.mkdir(parents=True)
+                (folder / "manifest.json").write_text("{}", encoding="utf-8")
+                (base / "latest.json").write_text(
+                    json.dumps({"releaseId": folder.name}), encoding="utf-8"
+                )
+            with patch("researchworld.server.DATA", data), patch("researchworld.server.ROOT", root):
+                self.assertEqual(release_folder(), local_release)
+                self.assertEqual(release_folder("rw-bundled"), bundled_release)
+                self.assertIsNone(release_folder("rw-unknown"))
+                (local_release / "manifest.json").unlink()
+                self.assertEqual(release_folder(), bundled_release)
 
     def test_local_fts_handles_russian_and_punctuation(self):
         with tempfile.TemporaryDirectory() as tmp:

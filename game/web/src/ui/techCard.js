@@ -1,6 +1,7 @@
 import { deriveBuildingState } from '../domain/buildingState.js';
 import { deriveInterestActivity } from '../domain/activity.js';
 import { formatTimelineDate } from '../domain/timeline.js';
+import { appendInsights, syncInsightDate } from './insights.js';
 
 const DYNAMICS_LABELS = {
   growth: 'Рост интереса',
@@ -159,7 +160,7 @@ export function createTechCardController(panelEl, callbacks) {
     }
     badges.appendChild(
       mkTag(
-        `${bundle.isSynthetic ? 'Демо-данные' : 'OpenAlex'} · ${new Date(bundle.generatedAt).toLocaleDateString('ru-RU')}`,
+        `OpenAlex · ${new Date(bundle.generatedAt).toLocaleDateString('ru-RU')}`,
       ),
     );
     body.appendChild(badges);
@@ -176,7 +177,7 @@ export function createTechCardController(panelEl, callbacks) {
     focusBtn.addEventListener('click', () => callbacks.onFocus?.(tech.id));
     actionRow.appendChild(focusBtn);
 
-    if (!bundle.isSynthetic && callbacks.onToggleCustomCity) {
+    if (callbacks.onToggleCustomCity) {
       const saved = Boolean(callbacks.isInCustomCity?.(tech.id));
       const saveBtn = document.createElement('button');
       saveBtn.type = 'button';
@@ -212,29 +213,24 @@ export function createTechCardController(panelEl, callbacks) {
     };
 
     addMetric(
-      bundle.sourceMode === 'weak' ? 'Потенциал сигнала (высота)' : 'Индекс высоты на срезе',
+      bundle.sourceMode === 'weak' ? 'Потенциал сигнала' : 'Индекс рейтинга на срезе',
       fmt.popText,
       'pop',
     );
-    if (bundle.isSynthetic) {
-      addMetric('Распространение (основание)', fmt.spreadText, 'spread');
-      addMetric('Зрелость (архитектура)', fmt.maturityText, 'maturity');
-      addMetric('Относительный интерес', fmt.interestText, 'interest');
-    } else {
-      addMetric('Публикаций в выбранный год', fmt.annualText, 'annual');
-      addMetric('Объём за 2 года на срезе', fmt.twoYearText, 'twoYear');
-      addMetric('Сглаженный рост к прошлым годам', fmt.growthText, 'growth');
-    }
+    addMetric('Публикаций в выбранный год', fmt.annualText, 'annual');
+    addMetric('Объём за 2 года на срезе', fmt.twoYearText, 'twoYear');
+    addMetric('Сглаженный рост к прошлым годам', fmt.growthText, 'growth');
 
     if (lotLive) {
       addMetric('Парковка района', `${lotLive.occupied} / ${lotLive.capacity} мест занято`);
       addMetric(
         'Статус данных',
-        bundle.isSynthetic ? 'Синтетический демо-набор' : 'Публикационная статистика',
+        'Публикационная статистика',
       );
     }
 
     body.appendChild(metricsGrid);
+    appendInsights(body, tech, bundle, callbacks);
 
     // Рассказ о направлении
     if (narRes.ok) {
@@ -268,7 +264,7 @@ export function createTechCardController(panelEl, callbacks) {
       };
 
       addTextSec('О направлении', nar.overview);
-      addTextSec(bundle.isSynthetic ? 'Какие задачи решает' : 'Исходная тема OpenAlex', nar.tasks);
+      addTextSec('Исходная тема OpenAlex', nar.tasks);
       addListSec('Где применяется', nar.applications);
       addListSec('Ограничения и риски', nar.limitations);
 
@@ -294,91 +290,87 @@ export function createTechCardController(panelEl, callbacks) {
         body.appendChild(relSec);
       }
 
-      if (bundle.isSynthetic) {
-        addListSec('Источники (демо)', nar.sources);
-      } else {
-        addTextSec(
-          'Как читать оценку',
-          bundle.sourceMode === 'weak'
-            ? 'Индекс учитывает рост, ускорение и достаточность публикаций небольшого направления. Он не является вероятностью будущей популярности. Список кандидатов ограничен покрытием собранного корпуса.'
-            : 'Высота отражает объём публикаций по теме на фиксированной шкале этого направления в выбранный момент времени. Это научный интерес, а не число внедрений.',
-        );
-        if (tech.analytics?.windowLabel) addTextSec('Окно последнего среза', tech.analytics.windowLabel);
-        addTextSec(
-          'Описание',
-          tech.textStatus === 'qwen'
-            ? `Подготовлено локальной моделью ${tech.textModel}. Проверьте содержание по первоисточникам.`
-            : 'Русское описание пока не подготовлено. Исходная тема и источники доступны.',
-        );
+      addTextSec(
+        'Как читать оценку',
+        bundle.sourceMode === 'weak'
+          ? 'Индекс учитывает рост, ускорение и достаточность публикаций небольшого направления. Он не является вероятностью будущей популярности. Список кандидатов ограничен покрытием собранного корпуса.'
+          : 'Популярность отражает объём публикаций по теме на шкале направления. Высота здания зависит от выбранного слоя.',
+      );
+      if (tech.analytics?.windowLabel) addTextSec('Окно последнего среза', tech.analytics.windowLabel);
+      addTextSec(
+        'Описание',
+        tech.textStatus === 'qwen'
+          ? `Подготовлено локальной моделью ${tech.textModel}. Проверьте содержание по первоисточникам.`
+          : 'Русское описание пока не подготовлено. Исходная тема и источники доступны.',
+      );
 
-        const timeline = document.createElement('section');
-        timeline.className = 'card-section';
-        const heading = document.createElement('h3');
-        heading.textContent = 'Публикации по годам (2020–2026)';
-        timeline.appendChild(heading);
+      const timeline = document.createElement('section');
+      timeline.className = 'card-section';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Публикации по годам (2020–2026)';
+      timeline.appendChild(heading);
 
-        const activeIntYear = Number.isFinite(bundle.timeline?.year)
-          ? Math.round(bundle.timeline.year)
-          : bundle.referenceYear;
-        const max = Math.max(1, ...Object.values(tech.yearCounts || {}));
+      const activeIntYear = Number.isFinite(bundle.timeline?.year)
+        ? Math.round(bundle.timeline.year)
+        : bundle.referenceYear;
+      const max = Math.max(1, ...Object.values(tech.yearCounts || {}));
 
-        for (const [year, count] of Object.entries(tech.yearCounts || {}).sort()) {
-          const row = document.createElement('div');
-          row.className = Number(year) === activeIntYear ? 'year-row active-year' : 'year-row';
-          row.dataset.year = year;
+      for (const [year, count] of Object.entries(tech.yearCounts || {}).sort()) {
+        const row = document.createElement('div');
+        row.className = Number(year) === activeIntYear ? 'year-row active-year' : 'year-row';
+        row.dataset.year = year;
 
-          const label = document.createElement('span');
-          label.textContent = `${year}${Number(year) === bundle.referenceYear ? ' *' : ''}`;
+        const label = document.createElement('span');
+        label.textContent = `${year}${Number(year) === bundle.referenceYear ? ' *' : ''}`;
 
-          const track = document.createElement('div');
-          track.className = 'year-track';
-          const bar = document.createElement('i');
-          bar.style.width = `${(count / max) * 100}%`;
-          track.appendChild(bar);
+        const track = document.createElement('div');
+        track.className = 'year-track';
+        const bar = document.createElement('i');
+        bar.style.width = `${(count / max) * 100}%`;
+        track.appendChild(bar);
 
-          const value = document.createElement('span');
-          value.textContent = count.toLocaleString('ru-RU');
-          row.append(label, track, value);
-          timeline.appendChild(row);
-        }
-
-        const note = document.createElement('p');
-        note.className = 'card-note';
-        note.textContent =
-          '* Неполный год. Числа — годовые агрегаты OpenAlex по основной теме, а не размер нашей выборки.';
-        timeline.appendChild(note);
-        body.appendChild(timeline);
-
-        const evidence = document.createElement('section');
-        evidence.className = 'card-section';
-        const h = document.createElement('h3');
-        h.textContent = 'Публикации-источники';
-        evidence.appendChild(h);
-        for (const item of tech.evidence || []) {
-          let url;
-          try {
-            url = new URL(item.url);
-          } catch {
-            continue;
-          }
-          if (!['http:', 'https:'].includes(url.protocol)) continue;
-          const a = document.createElement('a');
-          a.className = 'evidence-link';
-          a.href = url.href;
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
-          a.textContent = `${item.title} (${item.year}) ↗`;
-          evidence.appendChild(a);
-        }
-        const topicLink = document.createElement('a');
-        topicLink.className = 'evidence-link';
-        topicLink.href = `https://openalex.org/topics/${encodeURIComponent(tech.id)}`;
-        topicLink.target = '_blank';
-        topicLink.rel = 'noopener noreferrer';
-        topicLink.textContent = 'Тема в OpenAlex ↗';
-        evidence.appendChild(topicLink);
-        body.appendChild(evidence);
+        const value = document.createElement('span');
+        value.textContent = count.toLocaleString('ru-RU');
+        row.append(label, track, value);
+        timeline.appendChild(row);
       }
+
+      const note = document.createElement('p');
+      note.className = 'card-note';
+      note.textContent =
+        '* Неполный год. Числа — годовые агрегаты OpenAlex по основной теме, а не размер нашей выборки.';
+      timeline.appendChild(note);
+      body.appendChild(timeline);
+
+      const evidence = document.createElement('section');
+      evidence.className = 'card-section';
+      const h = document.createElement('h3');
+      h.textContent = 'Публикации-источники';
+      evidence.appendChild(h);
+      for (const item of tech.evidence || []) {
+        let url;
+        try {
+          url = new URL(item.url);
+        } catch {
+          continue;
+        }
+        if (!['http:', 'https:'].includes(url.protocol)) continue;
+        const a = document.createElement('a');
+        a.className = 'evidence-link';
+        a.href = url.href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = `${item.title} (${item.year}) ↗`;
+        evidence.appendChild(a);
+      }
+      const topicLink = document.createElement('a');
+      topicLink.className = 'evidence-link';
+      topicLink.href = `https://openalex.org/topics/${encodeURIComponent(tech.id)}`;
+      topicLink.target = '_blank';
+      topicLink.rel = 'noopener noreferrer';
+      topicLink.textContent = 'Тема в OpenAlex ↗';
+      evidence.appendChild(topicLink);
+      body.appendChild(evidence);
     }
 
     panelEl.appendChild(body);
@@ -417,6 +409,7 @@ export function createTechCardController(panelEl, callbacks) {
     setMetric('twoYear', fmt.twoYearText);
     setMetric('growth', fmt.growthText);
     setMetric('interest', fmt.interestText);
+    syncInsightDate(panelEl, bundle);
 
     const dynTag = panelEl.querySelector('[data-tag-key="dynamics"]');
     if (dynTag) {

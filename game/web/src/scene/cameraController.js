@@ -1,3 +1,4 @@
+import { createFlight } from './flight.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -5,7 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
  * Управление 3D-камерой: обзорный режим (OrbitControls) и свободный полёт (freeFly),
  * плавный фокус на здание/район, возврат к общему виду, учёт границ карты и reducedMotion.
  */
-export function createCameraController(camera, domElement, startCamera, bounds) {
+export function createCameraController(camera, domElement, startCamera, bounds, onFlight) {
   const controls = new OrbitControls(camera, domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
@@ -20,7 +21,6 @@ export function createCameraController(camera, domElement, startCamera, bounds) 
     mode: 'overview',
     reducedMotion: false,
     transition: null,
-    keys: new Set(),
   };
 
   const clampTarget = (v) => {
@@ -47,17 +47,28 @@ export function createCameraController(camera, domElement, startCamera, bounds) 
   };
   controls.addEventListener('start', onControlStart);
 
-  const onKeyDown = (e) => {
-    if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-    state.keys.add(e.code);
-  };
-  const onKeyUp = (e) => {
-    state.keys.delete(e.code);
-  };
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
+  const flight = createFlight(camera, domElement, bounds, (active, locked) => {
+    if (active && state.mode !== 'freeFly') {
+      state.transition = null;
+      controls.enabled = false;
+      state.mode = 'freeFly';
+    } else if (!active) {
+      controls.enabled = true;
+      state.mode = 'overview';
+      // Re-anchor the orbit ahead of the pilot, with room to rotate above ground.
+      const dir = camera.getWorldDirection(new THREE.Vector3());
+      dir.y = Math.min(-.08, dir.y);
+      dir.normalize();
+      camera.position.y = Math.max(8, camera.position.y);
+      controls.target.copy(camera.position).addScaledVector(dir, Math.max(24, camera.position.y * .8));
+      clampTarget(controls.target);
+      controls.update();
+    }
+    onFlight?.(active, locked);
+  });
 
   function flyTo(targetPos, targetLookAt, duration = 0.7) {
+    flight.exit();
     const destPos = new THREE.Vector3(targetPos.x, targetPos.y, targetPos.z);
     const destLook = new THREE.Vector3(targetLookAt.x, targetLookAt.y, targetLookAt.z);
     clampCameraPos(destPos);
@@ -84,8 +95,8 @@ export function createCameraController(camera, domElement, startCamera, bounds) 
   return {
     getMode: () => state.mode,
     setMode(mode) {
-      state.mode = mode === 'freeFly' ? 'freeFly' : 'overview';
-      controls.maxPolarAngle = state.mode === 'freeFly' ? Math.PI * 0.49 : Math.PI / 2 - 0.06;
+      if (mode === 'freeFly') flight.enter();
+      else flight.exit();
       return state.mode;
     },
     setReducedMotion(enabled) {
@@ -109,6 +120,7 @@ export function createCameraController(camera, domElement, startCamera, bounds) 
       flyTo(startCamera.position, startCamera.target, 0.75);
     },
     update(dt) {
+      if (state.mode === 'freeFly') return flight.update(dt, state.reducedMotion);
       if (state.transition) {
         state.transition.elapsed += dt;
         const t = Math.min(1, state.transition.elapsed / state.transition.duration);
@@ -118,37 +130,13 @@ export function createCameraController(camera, domElement, startCamera, bounds) 
         if (t >= 1) {
           state.transition = null;
         }
-      } else if (state.mode === 'freeFly' && state.keys.size > 0) {
-        const moveSpeed = 48 * dt;
-        const forward = new THREE.Vector3();
-        camera.getWorldDirection(forward);
-        forward.y = 0;
-        forward.normalize();
-        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-        const delta = new THREE.Vector3();
-
-        if (state.keys.has('KeyW') || state.keys.has('ArrowUp')) delta.add(forward);
-        if (state.keys.has('KeyS') || state.keys.has('ArrowDown')) delta.sub(forward);
-        if (state.keys.has('KeyD') || state.keys.has('ArrowRight')) delta.add(right);
-        if (state.keys.has('KeyA') || state.keys.has('ArrowLeft')) delta.sub(right);
-        if (state.keys.has('KeyE')) delta.y += 0.6;
-        if (state.keys.has('KeyQ')) delta.y -= 0.6;
-
-        if (delta.lengthSq() > 0) {
-          delta.normalize().multiplyScalar(moveSpeed);
-          camera.position.add(delta);
-          controls.target.add(delta);
-          clampCameraPos(camera.position);
-        }
       }
-
       clampTarget(controls.target);
       controls.update();
     },
     dispose() {
       controls.removeEventListener('start', onControlStart);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      flight.dispose();
       controls.dispose();
     },
   };

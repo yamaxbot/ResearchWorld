@@ -1,8 +1,6 @@
 # Фактический API веб-клиента
 
-Актуально на 2026-12-26. Общие модули обслуживают live-города, демо и личную подборку. Реальный атлас использует [HTTP API аналитики](../../signal-search/README.md). Поведение и ограничения новых функций — в [FEATURES](FEATURES.md). Разделы с пометкой «демо» относятся только к синтетическому набору.
-
-Обновлено: 2026-12-25. Это справочник **реализованных** функций. Проектные интерфейсы полной системы описаны отдельно в [целевых контрактах](../docs/functions.md). Серверных запросов и сохранения изменений в БД в демо нет.
+Справочник реализованных функций веб-клиента. Запросы к серверу описаны в [HTTP API](../../signal-search/README.md#хранение-и-api), пользовательские сценарии — в [руководстве интерфейса](FEATURES.md).
 
 ## Сцена и навигация
 
@@ -10,7 +8,6 @@
 
 | Метод handle | Для чего |
 | --- | --- |
-| `applyWorldRelease(newBundle)` | Обновляет показатели и здания текущей карты при демо-пресетах; это не загрузчик произвольных новых карт |
 | `focusBuilding(technologyId)` | Перемещает камеру к существующему зданию |
 | `focusDistrict(districtId)` | Перемещает камеру к району |
 | `resetOverview()` | Возвращает стартовый ракурс с городом и зелёным поясом |
@@ -19,23 +16,23 @@
 | `setReducedMotion(enabled)` | Останавливает локальное движение и упрощает переходы |
 | `setSelectedTechnology(techId)` | Выделяет выбранное здание |
 | `getMetricsSnapshot()` | Возвращает текущие счётчики агентов и парковок; это не научная статистика |
+| `applyTimelineSnapshot(projectedBundle, options = {})` | Обновляет показатели и здания на текущей карте. Опция `instant` отключает плавный переход |
+| `getCameraTelemetry()` | Возвращает положение камеры, направление, высоту и масштаб |
+| `projectBuildingAnchors(techIds)` | Возвращает экранные координаты и видимость меток зданий |
 | `dispose()` | Останавливает цикл и освобождает сцену, окружение и обработчики |
 
-Переход между каталогом и городом сейчас выполняется обработчиком hash-маршрута в [main.js](src/main.js). Публичной `switchCity` пока нет. Для произвольной новой карты нужно уничтожить старую сцену и смонтировать новую; `applyWorldRelease` не перестраивает дорожные графы и планировку.
+При смене маршрута [main.js](src/main.js) освобождает предыдущую сцену и монтирует новый город. Временная шкала обновляет здания в пределах текущей карты.
 
 ## Здания и данные
 
 | Реальная сигнатура | Файл | Результат и назначение |
 | --- | --- | --- |
-| `createDemoAiCityBundle()` | [demoAiCity.js](src/data/demoAiCity.js) | Новый изолированный синтетический bundle |
-| `applyDemoPresetToBundle(baseBundle, preset = 'base', scopeTechnologyId = null, currentBundle = null)` | [demoAiCity.js](src/data/demoAiCity.js) | Копия bundle с пресетом; при scopeTechnologyId сохраняет остальные технологии из currentBundle |
 | `deriveBuildingState(metrics, rules, plot, assetManifest)` | [buildingState.js](src/domain/buildingState.js) | Чистый расчёт целевой высоты, масштаба, качества и ограничения габаритов |
 | `selectBuildingAsset(state, assetManifest, styleProfile)` | [buildingState.js](src/domain/buildingState.js) | ID модели, цветовая схема и признаки fallback/neutral |
 | `validateBuildingEnvelope(footprint, buildingState, plot)` | [buildingState.js](src/domain/buildingState.js) | `{ok, errors, warnings}`; проверяет размеры в envelope участка, а не все коллизии карты |
 
-В демо расчёты выполняются в браузере на синтетических данных. Для live-карт сервер уже подготавливает снимки, клиент адаптирует их к сцене и отдельно вычисляет временные проекции. Текущий `assetTier` зависит от популярности; полноценная проверенная методика архитектурной зрелости ещё не реализована.
+Сервер подготавливает снимки, клиент адаптирует их к сцене и отдельно вычисляет временные проекции. Текущий `assetTier` зависит от популярности; полноценная проверенная методика архитектурной зрелости ещё не реализована.
 
-Чтобы увеличить дом по демо-данным: получить новый bundle через пресет → вызвать `handle.applyWorldRelease(bundle)`. Внутри пересчитываются `deriveBuildingState`, выбор модели и локальный переход масштаба через `inst.transition` в цикле `animate`. Отдельной функции `animateBuildingTransition` сейчас нет: это проектное название механики. Прямой `mesh.scale` не изменяет показатель технологии.
 
 ## Выбор и рассказ
 
@@ -46,7 +43,7 @@
 | `loadTechnologyNarrative(technologyId, bundle)` | [techCard.js](src/ui/techCard.js) | Синхронно читает текст из bundle; возвращает `{ok, ...}`, не делает HTTP-запрос |
 | `createTechCardController(panelEl, callbacks)` | [techCard.js](src/ui/techCard.js) | Контроллер с `openTechnologyCard(technologyId, bundle, sceneMetrics)` и `closeTechnologyCard()` |
 
-В карточках нет настоящей истории редакций и серверных разрешений. Демо-рассказы и значения синтетические; live-карточки содержат подготовленные описания Qwen, исходные темы и источники OpenAlex. Природные объекты не входят в selectableRegistry и не открывают карточки технологий.
+В карточках нет настоящей истории редакций и серверных разрешений. Карточки содержат подготовленные описания Qwen, исходные темы и источники OpenAlex. Природные объекты не входят в selectableRegistry и не открывают карточки технологий.
 
 ## Люди, машины, парковки
 
@@ -67,39 +64,21 @@
 
 ## Окружение
 
-`buildCityEnvironment(bundle)` из [environment.js](src/scene/environment.js) создаёт землю, дороги, парки, парковки и подписи. Возвращает `group`, `setNightMode(isNight)` и `dispose()`. `dispose()` освобождает разделяемые геометрии, материалы, текстуры и буферы экземпляров один раз; его вызывает сцена при уходе из города.
-
-`buildLandscape()` из [landscape.js](src/scene/landscape.js) создаёт декоративный зелёный пояс с детерминированным seed: смешанные рощи, луга, холмы, ручей, береговые камни, камыш, дорожку и три мостика. Возвращает `group` и `setNightMode(night)`, ресурсы принадлежат окружению. Массовые деревья, камни и цветы используют InstancedMesh. Вода статична, уменьшенная анимация не меняет ландшафт.
-
-Основные настройки в `landscape.js`: `streamZ(x)` — линия ручья, `pathZ(x)` — дорожка, `nearWalkway(x,z)` — запрет деревьев у дорожек, seed — стабильность расстановки. Центральный квадрат |x| < 98, |z| < 98 зарезервирован под город. Новые природные дорожки декоративны: текущие агенты продолжают использовать только городские графы и не гуляют по мостикам. Для будущей произвольной карты требуется отдельная конфигурация ландшафта; текущий пояс рассчитан на демо-карту.
+[buildLiveEnvironment](src/scene/liveEnvironment.js) создаёт городское окружение. [createNatureBeltPlan](src/data/natureBelt.js) рассчитывает природный пояс относительно границ застройки. При смене маршрута сцена освобождает ресурсы WebGL.
 
 ## Пока отсутствует
 
-`placeBuildings`, `moveBuilding`, `rotateBuilding`, `resizePlot`, `createLayoutDraft`, `validateLayoutDraft`, `publishLayoutRevision`, `loadCityBundle`, `switchCity`, `resolveHistoricalRelease` — проектные интерфейсы. Фактические позиции сейчас заданы в `demoAiCity.js`; чтобы переместить дом, нужно согласованно изменить данные участка, входы, графы и парковку, затем проверить тесты и сцену. Готового пользовательского редактора нет.
+`placeBuildings`, `moveBuilding`, `rotateBuilding`, `resizePlot`, `createLayoutDraft`, `validateLayoutDraft`, `publishLayoutRevision`, `loadCityBundle`, `switchCity`, `resolveHistoricalRelease` — проектные интерфейсы. Клиент рассчитывает координаты по номерам участков в опубликованном выпуске. Готового пользовательского редактора нет.
 
+## Подготовка данных и интерфейс
 
-## ?????????? ?????? 2026-12-26
-
-| ???????? ????????? | ?????? | ???????? |
+| Функция | Модуль | Назначение |
 | --- | --- | --- |
-| `createLiveCityBundle(raw)` | [liveCity.js](src/data/liveCity.js) | ????? city JSON ? bundle ? plots, districts, ???????, bounds, natureBelt ? explorationBounds |
-| `createNatureBeltPlan(bounds, seed)` | [data/natureBelt.js](src/data/natureBelt.js) | ?????? ??????????????? ???? ????, ?????, ????? ? ???? ?? ???????? ????????? |
-| `buildLiveEnvironment(bundle)` | [liveEnvironment.js](src/scene/liveEnvironment.js) | ????????? live-?????; group/setNightMode/dispose |
-| `extractTimelineBounds(bundle)` | [timeline.js](src/domain/timeline.js) | `{minYear,maxYear,years,hasHistory}` ?? ??????? ????????? |
-| `projectTechnologyAtYear(tech, year, options = {})` | [timeline.js](src/domain/timeline.js) | ??????, ??????? ? ?????????? ?????, ???? ? ???????? ????? ???? |
-| `projectBundleAtYear(baseBundle, year)` | [timeline.js](src/domain/timeline.js) | ????? ? metrics, timelineStats ? ?????????? timeline; ??????? bundle ?? ???????? |
-| `selectTopLeaders(bundle, limit = 5)`, `selectGrowthPins(bundle, limit = 5)` | [timeline.js](src/domain/timeline.js) | ????? ???????? ? ????? ???????? ???????? |
-| `createTimelineState(options = {})` | [timelinePlayer.js](src/ui/timelinePlayer.js) | ????????? ??????: seek/play/pause/togglePlay, stepYear, setSpeed, setLoop, advance, getSnapshot |
-| `createTimelinePlayer(containerEl, callbacks = {})` | [timelinePlayer.js](src/ui/timelinePlayer.js) | DOM-?????: mount, unmount, dispose, setYear, play, pause, setSpeed, getState, isScrubbing, setSummary; callback onTimeChange(year, meta) |
-| `createCustomCityStore(storage)` | [customCity.js](src/domain/customCity.js) | load/getName/setName/getItems/hasTechnology/addTechnology/removeTechnology/clear/importState; storage ????? ????????? ??? ?????? |
-| `exportCustomCityJson(state)`, `parseCustomCityImport(text)` | [customCity.js](src/domain/customCity.js) | JSON-?????? ? ????????? `{ok,...}`; ???????? ??????? ? ??????????? ? FEATURES |
-| `buildCustomCityRaw(state)` | [customCity.js](src/domain/customCity.js) | ????? bundle ?????? ????????, ????? ?????????? createLiveCityBundle |
-| `createLeaderboardController(panelEl, callbacks = {})` | [leaderboard.js](src/ui/leaderboard.js) | ???????: update, setVisible, isVisible, setSelected, hide |
-
-????? ?????? handle ?????:
-
-- `applyTimelineSnapshot(projectedBundle, options = {})`: ????????? ??????? ?????? ???????????? ?????; `instant` ?????? ?????????? ???????, `reconcileTraffic` ????????????? ??????? ?????? ?????????????? ????. ?? ?????????/??????? ??????? ? ?? ?????? ?????.
-- `getCameraTelemetry()`: ????????? `x`, `z`, `bearingDeg`, `altitude`, ???????? `zoom`.
-- `projectBuildingAnchors(techIds)`: Map ID ? ???????? ??????? `{x,y,visible}` ??? ?????.
-
-?????????? [floatingPins.js](src/ui/floatingPins.js) ??????? HTML-??????? ? ???????? ???????? ???? ?? ?????. [customCityPanel.js](src/ui/customCityPanel.js) ????????? ???????, ???????? ? JSON-????????? ????? callbacks; ?????????? endpoint ?????????? ???????? ???. [main.js](src/main.js) ????????? ??? ??????????? ? ???????? bundle ? ????????? ?????? ????????.
+| `createLiveCityBundle(raw)` | [liveCity.js](src/data/liveCity.js) | Адаптирует снимок города к сцене и рассчитывает планировку, графы и границы |
+| `extractTimelineBounds(bundle)`, `projectBundleAtYear(baseBundle, year)` | [timeline.js](src/domain/timeline.js) | Находит доступные годы и рассчитывает проекцию показателей |
+| `selectTopLeaders(bundle, limit)`, `selectGrowthPins(bundle, limit)` | [timeline.js](src/domain/timeline.js) | Выбирает темы для рейтинга и меток роста |
+| `createTimelinePlayer(containerEl, callbacks)` | [timelinePlayer.js](src/ui/timelinePlayer.js) | Управляет выбором года, скоростью, воспроизведением и повтором |
+| `createCustomCityStore(storage)`, `buildCustomCityRaw(state)` | [customCity.js](src/domain/customCity.js) | Хранит подборку в браузере и подготавливает её снимок для сцены |
+| `exportCustomCityJson(state)`, `parseCustomCityImport(text)` | [customCity.js](src/domain/customCity.js) | Экспортирует и проверяет переносимый JSON |
+| `setupLayers(bundle, render)`, `syncLayers(bundle)` | [layers.js](src/ui/layers.js) | Связывает доступные измерения, текущий год, слой и список тем |
+| `appendInsights(body, tech, bundle, callbacks)` | [insights.js](src/ui/insights.js) | Добавляет на карточку доступные измерения, ссылки и связи |

@@ -1,5 +1,5 @@
 import { test, assertEqual, assertTrue } from './harness.js';
-import { createDemoAiCityBundle } from '../src/data/demoAiCity.js';
+import { createDemoAiCityBundle } from './fixtures/syntheticCity.js';
 import { deriveInterestActivity, allocateActivityBudget } from '../src/domain/activity.js';
 import { findRoute } from '../src/domain/routing.js';
 import {
